@@ -1,0 +1,20 @@
+# Prometeo
+
+A forecasting bot for the Metaculus AI benchmark tournaments, built on top of the official template in this repository
+(`main.py`, `FallTemplateBot2026`).
+
+- **Statistical branch** (`serie/`): numeric questions about price series that a written recipe recognizes (for example
+  VIX or futures spreads) get a purely statistical forecast from public data (Yahoo Finance, FRED, CBOE), with no LLM
+  and no research.
+- **All other questions** go through the template's prompts, with:
+  - research: recent Google News headlines for the question (`bot/notizie.py`);
+  - model: an API model with a fallback chain (`bot/cervello_api.py`, `bot/gemini_api.py`);
+  - final answer reading: a fixed rule first (`bot/lettura.py`), and the template's LLM parser only when the rule is
+    unsure (units, missing values, questions the text says are already resolved).
+- **Safety:** the bot only works in the `bot-testing-area`. Tournament use needs `GARA_PERMESSA = True` in
+  `bot/prometeo.py`. It only publishes with `--invia`, and only with a bot account token.
+
+Run: `uv run python prometeo/bot/prometeo.py [--invia] [--quante N] [--previsioni K] [--leggero] [--post ID]`, with
+`METACULUS_TOKEN` and `GEMINI_API_KEY` set.
+
+Code comments are in Italian.

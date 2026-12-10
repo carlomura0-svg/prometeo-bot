@@ -1,0 +1,61 @@
+name: Prometeo - area di prova
+
+on:
+  workflow_dispatch:
+    inputs:
+      invia:
+        description: "Pubblicare nell'area di prova? (si / no)"
+        required: true
+        default: "no"
+      quante:
+        description: "Quante domande nuove"
+        required: true
+        default: "2"
+      leggero:
+        description: "Modello leggero, solo prova di collegamento? (si / no)"
+        required: true
+        default: "si"
+
+concurrency:
+  group: prometeo
+  cancel-in-progress: false
+
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Prometeo nell'area di prova
+        run: |
+          case "$QUANTE" in ''|*[!0-9]*) echo "quante non valido"; exit 1;; esac
+          ARGS="--quante $QUANTE"
+          if [ "$INVIA" = "si" ]; then ARGS="$ARGS --invia"; fi
+          if [ "$LEGGERO" = "si" ]; then ARGS="$ARGS --leggero"; fi
+          uv run python prometeo/bot/prometeo.py $ARGS
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          INVIA: ${{ inputs.invia }}
+          QUANTE: ${{ inputs.quante }}
+          LEGGERO: ${{ inputs.leggero }}
+      - name: Registri
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registri-${{ github.run_id }}
+          path: |
+            prometeo/dati/*.csv
+            prometeo/dati/*.jsonl
+          retention-days: 30
+          if-no-files-found: ignore
