@@ -63,7 +63,7 @@ def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=
              "contents": [{"role": "user", "parts": [{"text": testo}]}]}
     if temperatura is not None:
         corpo["generationConfig"] = {"temperature": temperatura}
-    attesa = 20
+    attesa, n429 = 20, 0
     for n in range(tentativi):
         with _guardia:
             lucchetto = _lucchetti.setdefault(modello, threading.Lock())
@@ -81,7 +81,10 @@ def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=
         except urllib.error.HTTPError as e:
             dettaglio = e.read()[:400].decode("utf-8", "replace")
             _registra(etichetta, modello, "", 0, 0, time.time() - t0, f"http {e.code}")
-            if e.code == 429 and "PerDay" in dettaglio:
+            n429 += e.code == 429
+            # Il 429 della quota del giorno spesso non dice 'PerDay' (10/12: 76 rifiuti senza dettagli). 3 rifiuti di fila,
+            # con attese di 20 e 40 secondi in mezzo, durano piu' di un minuto: non e' il limite al minuto.
+            if e.code == 429 and ("PerDay" in dettaglio or n429 >= 3):
                 raise QuotaGiornalieraFinita(f"{modello}: quota del giorno finita")
             if e.code in (429, 500, 503) and n < tentativi - 1:
                 time.sleep(attesa)

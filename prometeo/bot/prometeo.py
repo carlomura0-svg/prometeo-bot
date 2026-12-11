@@ -88,10 +88,21 @@ class Prometeo(FallTemplateBot2026):
             return "Statistical branch: no research used."
         try:  # titoli di Google News fino ad adesso, i piu' recenti per primi
             n = await asyncio.to_thread(notizie.notizie_google, question.question_text, datetime.now(timezone.utc))
+            testo = "Recent news headlines from Google News, newest first (date | source | headline):\n" + n["testo"]
         except Exception as e:  # senza notizie si prevede lo stesso
             logger.warning(f"notizie di Google non lette per {question.page_url}: {e}")
-            return "No news could be retrieved for this question."
-        return "Recent news headlines from Google News, newest first (date | source | headline):\n" + n["testo"]
+            testo = "No news could be retrieved for this question."
+        try:  # pagine citate nella domanda, di solito la fonte di risoluzione (10/12 sera)
+            pagine = await asyncio.to_thread(notizie.pagine_della_domanda, question.question_text,
+                                             question.background_info, question.resolution_criteria,
+                                             getattr(question, "fine_print", ""))
+        except Exception as e:
+            logger.warning(f"pagine della domanda non lette per {question.page_url}: {e}")
+            pagine = ""
+        if pagine:
+            testo += ("\n\nText extracted now from pages linked in the question (often the resolution source; it may be "
+                      "partial or outdated):\n" + pagine)
+        return testo
 
     async def _run_forecast_on_binary(self, question, research):
         _domanda.set(question)  # la regola di lettura ha bisogno della domanda

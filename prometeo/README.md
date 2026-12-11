@@ -7,7 +7,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   VIX or futures spreads) get a purely statistical forecast from public data (Yahoo Finance, FRED, CBOE), with no LLM
   and no research.
 - **All other questions** go through the template's prompts, with:
-  - research: recent Google News headlines for the question (`bot/notizie.py`);
+  - research: recent Google News headlines for the question, plus the text of the pages linked in the question
+    (often the resolution source), read in parallel with a 30-second cap (`bot/notizie.py`);
   - model: an API model with a fallback chain (`bot/cervello_api.py`, `bot/gemini_api.py`);
   - final answer reading: a fixed rule first (`bot/lettura.py`), and the template's LLM parser only when the rule is
     unsure (units, missing values, questions the text says are already resolved).
