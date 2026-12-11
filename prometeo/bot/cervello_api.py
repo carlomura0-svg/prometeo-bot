@@ -23,7 +23,10 @@ from forecasting_tools.ai_models.ai_utils.response_types import TextTokenCostRes
 
 import gemini_api
 
-FORTE = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]   # 20 + 20 + 500 al giorno, gratis
+# Previsione finale: solo modelli forti. Nella classifica ufficiale dei modelli (futureeval/leaderboard, 11/12/2026)
+# Gemini 3.6 Flash vale 11,66 punti, i Flash Lite 1,2-1,6; in gara i bot con Flash Lite perdono punti (estate 2026:
+# da -1,6 a -4,9 a domanda). Una domanda saltata vale 0: se i forti non rispondono, meglio non prevedere.
+FORTE = ["gemini-3.8-flash", "gemini-3.6-flash"]                            # 20 + 20 al giorno, gratis
 LEGGERO = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]               # 500 + 500 al giorno, gratis
 CONVERSAZIONI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dati", "conversazioni_bot.jsonl")
 

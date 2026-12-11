@@ -9,7 +9,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
 - **All other questions** go through the template's prompts, with:
   - research: recent Google News headlines for the question, plus the text of the pages linked in the question
     (often the resolution source), read in parallel with a 30-second cap (`bot/notizie.py`);
-  - model: an API model with a fallback chain (`bot/cervello_api.py`, `bot/gemini_api.py`);
+  - model: an API model with a fallback chain of strong models only (`bot/cervello_api.py`, `bot/gemini_api.py`);
+    if none answers, the question is skipped, because an unanswered question scores 0 while weak
+    models score below the field average;
   - final answer reading: a fixed rule first (`bot/lettura.py`), and the template's LLM parser only when the rule is
     unsure (units, missing values, questions the text says are already resolved).
 - **Safety:** the bot only works in the `bot-testing-area`. Tournament use needs `GARA_PERMESSA = True` in
