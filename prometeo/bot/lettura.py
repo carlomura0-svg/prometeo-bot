@@ -103,8 +103,14 @@ def leggi(testo, tipo, domanda):
     if n == "scelta":
         opzioni = list(getattr(domanda, "options", None) or [])
         valori = []
+        # solo la risposta finale (revisione R3): le ultime righe non vuote, non un elenco piu' in alto nel ragionamento
+        righe = [r for r in t.splitlines() if r.strip()]
+        coda = "\n".join(righe[-(len(opzioni) + 3):])
         for o in opzioni:
-            m = re.findall(re.escape(o) + r"\s*:\s*([0-9]+(?:\.[0-9]+)?)", t)
+            # solo a inizio riga (revisione R2, D5): "Smith" non deve leggere la riga di "John Smith"; ammessi elenchi
+            # puntati o numerati ("- ", "1. ", "2) ", "#") e il prefisso "Option"
+            m = re.findall(r"(?m)^[ \t\-–—\*\"'•>#]*(?:\d+[.)][ \t]*)?(?:Option[_ ]*)?" + re.escape(o)
+                           + r"[\*\"']*\s*:\s*([0-9]+(?:\.[0-9]+)?)", coda)
             if not m:
                 return None
             valori.append(float(m[-1]))

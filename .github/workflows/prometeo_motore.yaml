@@ -1,0 +1,92 @@
+name: Prometeo - motore (torneo d'autunno)
+
+# Il motore della gara: Prometeo nel torneo d'autunno FutureEval 2026 (id 33121, previsioni fino al 06/01/2027).
+# - Le domande restano aperte 3 ore, a ore casuali (pagina Metaculus 38928).
+# - Il timer di GitHub sui progetti quieti scatta in ritardo: un costruttore misurava ~2,3 ore invece di 20 minuti
+#   (quaderno Metaculus 46789). Quindi un solo lavoro resta acceso ~5 ore e controlla ogni 20 minuti; il timer
+#   tiene in coda il lavoro successivo (concurrency: uno acceso, uno in attesa).
+# - Minuti 7 e 37: GitHub sconsiglia l'inizio dell'ora, quando i lavori in coda possono saltare.
+# - Nei progetti pubblici GitHub spegne i timer dopo 60 giorni senza attivita' nel repo: serve un commit ogni mese.
+# - 3 previsioni forti per domanda, unite con la mediana (decisione dell'11/12); al secondo tentativo una sola.
+# - Un errore su una domanda si riprova al giro dopo, al massimo 2 volte per lavoro (tentativi.json).
+# - Rosso solo per i guasti veri (revisione R2 del 14/12): giro senza riepilogo (2 di fila: rosso subito), domanda
+#   saltata dopo 2 tentativi, domande fuori torneo, commento obbligatorio mancante, stagione finita (dopo il 07/01/2027).
+#   Token non valido: rosso subito. Altri giri rotti: rosso subito solo dopo 4 di fila (un guasto breve di Metaculus non
+#   deve spegnere il motore, perche' il timer di GitHub puo' tardare ore).
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: prometeo
+  cancel-in-progress: false
+
+jobs:
+  motore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.1"
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Un giro ogni 20 minuti per 5 ore
+        run: |
+          # il torneo d'autunno accetta previsioni fino al 06/01/2027: dopo, il motore deve farsi sentire
+          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "GUASTO: stagione d'autunno finita, aggiornare TORNEI"; exit 1; fi
+          # l'ultimo giro parte entro 300 minuti dall'inizio del passo: restano circa 45 minuti prima del limite di 350
+          FINE=$(( $(date +%s) + 300*60 ))
+          GIRI=0
+          GRAVI=0
+          ROTTI=0
+          echo "| ora UTC | esito del giro | guasto |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          while true; do
+            GIRI=$((GIRI+1))
+            if uv run python prometeo/bot/prometeo.py --torneo autunno --invia --quante 30 --previsioni 3 --tentativi tentativi.json > giro.txt 2>&1; then CODICE=0; else CODICE=$?; fi
+            # nel registro pubblico solo conteggi e tipi di errore, mai domande, ragionamenti o previsioni
+            R=$(grep -E "^(RIEPILOGO|ERRORE)" giro.txt | tr '\n' ' ' | cut -c1-400 || true)
+            RIGA=$(grep -E "^RIEPILOGO" giro.txt | tail -1 || true)
+            SALTATE=$(echo "$RIGA" | grep -oE " saltate=[0-9]+" | cut -d= -f2 || true)
+            FUORI=$(echo "$RIGA" | grep -oE " fuori=[0-9]+" | cut -d= -f2 || true)
+            SOSPESI=$(echo "$RIGA" | grep -oE " sospesi=[0-9]+" | cut -d= -f2 || true)
+            GUASTO=""
+            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; exit 1; fi
+            if [ -z "$RIGA" ]; then GUASTO="giro rotto, nessun riepilogo"; ROTTI=$((ROTTI+1))
+            else
+              ROTTI=0
+              if [ "${SALTATE:-0}" -gt 0 ]; then GUASTO="domanda persa dopo 2 tentativi"
+              elif [ "${FUORI:-0}" -gt 0 ]; then GUASTO="domande fuori torneo"
+              elif [ "${SOSPESI:-0}" -gt 0 ]; then GUASTO="commento obbligatorio mancante"
+              fi
+            fi
+            [ -z "$GUASTO" ] || GRAVI=$((GRAVI+1))
+            echo "giro $GIRI $(date -u +%H:%M) codice $CODICE: ${R:-nessun riepilogo} ${GUASTO:+GUASTO: $GUASTO}"
+            echo "| $(date -u +%H:%M) | codice $CODICE ${R:-nessun riepilogo} | ${GUASTO:--} |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$ROTTI" -ge 4 ]; then echo "4 giri rotti di fila: rosso subito"; exit 1; fi
+            [ $(( $(date +%s) + 1200 )) -lt "$FINE" ] || break
+            sleep 1200
+          done
+          echo "giri: $GIRI, con guasti: $GRAVI"
+          [ "$GRAVI" -eq 0 ] || exit 1
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Registri
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registri-motore-${{ github.run_id }}
+          # solo i consumi (modello, token, secondi, esito): niente domande, ragionamenti o previsioni in un repo pubblico
+          path: prometeo/dati/consumi_gemini.csv
+          retention-days: 30
+          if-no-files-found: ignore

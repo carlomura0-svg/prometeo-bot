@@ -57,12 +57,14 @@ def _registra(etichetta, modello, versione, entrata, uscita, secondi, esito):
                     uscita, f"{secondi:.1f}", esito])
 
 
-def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=SISTEMA):
+def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=SISTEMA, ragionamento=None):
     """Restituisce (testo della risposta, versione vera del modello). Errore dopo i tentativi."""
     corpo = {"systemInstruction": {"parts": [{"text": sistema}]},
              "contents": [{"role": "user", "parts": [{"text": testo}]}]}
     if temperatura is not None:
         corpo["generationConfig"] = {"temperature": temperatura}
+    if ragionamento:  # "low", "medium", "high" (11/12: col livello alto 6 coppie su 8 della classifica dei modelli migliorano)
+        corpo.setdefault("generationConfig", {})["thinkingConfig"] = {"thinkingLevel": ragionamento}
     attesa, n429 = 20, 0
     for n in range(tentativi):
         with _guardia:
@@ -76,7 +78,7 @@ def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=
         req = urllib.request.Request(URL.format(m=modello), data=json.dumps(corpo).encode(),
                                      headers={"x-goog-api-key": _chiave(), "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, context=_ctx, timeout=180) as r:
+            with urllib.request.urlopen(req, context=_ctx, timeout=420 if ragionamento == "high" else 180) as r:
                 j = json.loads(r.read())
         except urllib.error.HTTPError as e:
             dettaglio = e.read()[:400].decode("utf-8", "replace")

@@ -14,10 +14,15 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     models score below the field average;
   - final answer reading: a fixed rule first (`bot/lettura.py`), and the template's LLM parser only when the rule is
     unsure (units, missing values, questions the text says are already resolved).
-- **Safety:** the bot only works in the `bot-testing-area`. Tournament use needs `GARA_PERMESSA = True` in
-  `bot/prometeo.py`. It only publishes with `--invia`, and only with a bot account token.
+- **Safety:** the bot only works in the tournaments listed in `TORNEI` (`bot/prometeo.py`): the `bot-testing-area`
+  and, since 14 December 2026, the Fall 2026 FutureEval tournament. On a real tournament it runs only to publish (a
+  run without publishing would be a preview, which the rules forbid) and never with the light model. It only
+  publishes with `--invia`, and only with a bot account token.
+- **Engine** (`.github/workflows/prometeo_motore.yaml`): one job stays on for about 5 hours and 20 minutes and looks
+  for new questions every 20 minutes. A question that fails is retried at most twice per job. The public logs show
+  only counts and error types, never questions, reasoning or forecasts.
 
-Run: `uv run python prometeo/bot/prometeo.py [--invia] [--quante N] [--previsioni K] [--leggero] [--post ID]`, with
-`METACULUS_TOKEN` and `GEMINI_API_KEY` set.
+Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
+[--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
 
 Code comments are in Italian.

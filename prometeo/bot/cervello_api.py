@@ -8,7 +8,9 @@
   - non risponde.
 - Un solo tentativo per modello (10/12 sera): se e' pieno, ha finito la quota o supera i 3 minuti, si passa subito al
   successivo senza una seconda attesa. Il 3.8 di solito risponde in 1-3 minuti: un taglio piu' corto butterebbe le
-  sue risposte e consumerebbe comunque la quota del giorno. La classe madre ripete l'intera catena una volta.
+  sue risposte e consumerebbe comunque la quota del giorno.
+- La classe madre NON ripete la catena (allowed_tries=1, 14/12): un fallimento costa al massimo un tentativo per modello.
+  Il motore riprova la domanda al giro dopo, al massimo 2 volte per lavoro (prometeo.py, MAX_TENTATIVI).
 - Il modello che ha risposto davvero va in prometeo/dati/consumi_gemini.csv.
 - Ogni scambio, domanda e risposta per intero, va in prometeo/dati/conversazioni_bot.jsonl: serve a capire gli errori
   e a controllare il bot in gara.
@@ -32,10 +34,11 @@ CONVERSAZIONI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 
 
 class CervelloApi(GeneralLlm):
-    def __init__(self, catena, etichetta="", tentativi=1):
+    def __init__(self, catena, etichetta="", tentativi=1, ragionamento=None):
         # il nome passato alla classe madre e' solo un segnaposto: non viene mai chiamato
-        super().__init__(model="anthropic/claude-sonnet-4-5", allowed_tries=2, timeout=1800)
+        super().__init__(model="anthropic/claude-sonnet-4-5", allowed_tries=1, timeout=1800)
         self.catena, self.etichetta, self.tentativi = list(catena), etichetta, tentativi
+        self.ragionamento = ragionamento
 
     async def _mockable_direct_call_to_model(self, prompt):
         if isinstance(prompt, str):
@@ -46,7 +49,7 @@ class CervelloApi(GeneralLlm):
         for modello in self.catena:
             try:
                 r, vero = await asyncio.to_thread(gemini_api.chiama, testo, modello, etichetta=self.etichetta,
-                                                  tentativi=self.tentativi)
+                                                  tentativi=self.tentativi, ragionamento=self.ragionamento)
             except Exception as e:  # pieno, quota finita o rete: si prova il prossimo
                 errori.append(f"{modello}: {type(e).__name__} {str(e)[:120]}")
                 continue

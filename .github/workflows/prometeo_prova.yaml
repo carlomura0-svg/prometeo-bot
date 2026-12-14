@@ -17,7 +17,7 @@ on:
         default: "si"
 
 concurrency:
-  group: prometeo
+  group: prometeo-prova  # separata dal motore: il timer del motore la cancellerebbe
   cancel-in-progress: false
 
 jobs:
@@ -54,8 +54,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: registri-${{ github.run_id }}
-          path: |
-            prometeo/dati/*.csv
-            prometeo/dati/*.jsonl
+          # solo i consumi (modello, token, secondi, esito): niente domande, ragionamenti o previsioni in un repo pubblico
+          path: prometeo/dati/consumi_gemini.csv
           retention-days: 30
           if-no-files-found: ignore
