@@ -50,7 +50,7 @@ TORNEI = {
 }
 MAX_TENTATIVI = 2  # per domanda, dentro un lavoro del motore: una domanda che fallisce non consuma tutta la quota
 ID_BOT = 315602  # Prometeo
-CONTATORI = {"senza_notizie": 0}  # finiscono nel RIEPILOGO: cio' che manca deve vedersi
+CONTATORI = {"senza_notizie": 0, "scala": 0}  # finiscono nel RIEPILOGO: cio' che manca deve vedersi
 COMMENTI_SOSPESI = {}  # post -> testo dei commenti obbligatori caduti dopo la previsione: li ripubblica la ronda
 TESTO_RISERVA = ("Forecast made by Prometeo, an autonomous forecasting bot. The full reasoning for this forecast could "
                  "not be posted because of an API error.")
@@ -71,6 +71,40 @@ class ClientPrometeo(MetaculusClient):
         except Exception:
             COMMENTI_SOSPESI[str(post_id)] = comment_text
             raise
+
+
+def scala_sbagliata(valori, basso, alto, zero=None, discreta=False, k=2.0, m=1e-3):
+    """Studio A del 14/12 ("le bombe"): una corsa che risponde con l'unita' sbagliata (milioni invece di numeri) puo'
+    costare circa 80 punti su una domanda. Vero se anche il 10o percentile sta oltre k intervalli sopra il limite alto o
+    il 90o oltre k sotto il basso (in scala logaritmica come Metaculus); oppure se il limite basso e' positivo e tutti i
+    valori stanno almeno mille volte sotto di lui (domanda lineare, non discreta: vicino allo zero una previsione puo'
+    essere giusta, revisione R5). Verso l'alto la libreria scarta gia' le corse senza percentili entro i limiti +-25%.
+    Nel dubbio (limiti degeneri) non si scarta."""
+    import math
+
+    def posizione(x):  # 0 = limite basso, 1 = limite alto
+        if zero is None:
+            return (x - basso) / (alto - basso)
+        if x <= zero:
+            return -math.inf
+        return math.log((x - zero) / (basso - zero)) / math.log((alto - zero) / (basso - zero))
+    try:
+        if posizione(valori[0]) > 1 + k or posizione(valori[-1]) < -k:
+            return True
+        return (zero is None and not discreta and basso > 0
+                and max(abs(valori[0]), abs(valori[-1])) < basso * m)
+    except (ZeroDivisionError, OverflowError, ValueError, TypeError):
+        return False
+
+
+def controlla_scala(previsione, domanda):
+    """Scarta la corsa (eccezione): la libreria tiene le altre e pubblica la loro mediana se ne restano abbastanza."""
+    valori = sorted(p.value for p in previsione.prediction_value.declared_percentiles)
+    discreta = any(c.__name__ == "DiscreteQuestion" for c in type(domanda).__mro__)  # anche le sottoclassi
+    if valori and scala_sbagliata(valori, domanda.lower_bound, domanda.upper_bound, domanda.zero_point, discreta):
+        CONTATORI["scala"] += 1
+        raise ValueError("unita' o scala fuori dai limiti della domanda: corsa scartata")
+    return previsione
 
 
 def _api_metaculus(percorso):
@@ -197,7 +231,7 @@ class Prometeo(FallTemplateBot2026):
         _domanda.set(question)
         st = self._statistica(question)
         if st is None:
-            return await super()._run_forecast_on_numeric(question, research)
+            return controlla_scala(await super()._run_forecast_on_numeric(question, research), question)
         griglia, cdf, nota = st
         try:
             dist = formato.a_metaculus(griglia, cdf, question.lower_bound, question.upper_bound,
@@ -205,7 +239,7 @@ class Prometeo(FallTemplateBot2026):
             return ReasonedPrediction(prediction_value=dist, reasoning=nota)
         except Exception as e:  # revisione del 10/12, riga 7: una domanda persa vale 0
             logger.warning(f"distribuzione statistica rifiutata su {question.page_url}: {e}; passo al ramo AI")
-            return await super()._run_forecast_on_numeric(question, research)
+            return controlla_scala(await super()._run_forecast_on_numeric(question, research), question)
 
 
 def crea_bot(invia, previsioni, leggero=False):
@@ -287,7 +321,7 @@ def main():
     scrivi_tentativi(a.tentativi, tentativi)
     if not domande:
         print(f"nessuna domanda nuova nel torneo {a.torneo}")
-        print(f"RIEPILOGO {conti} nuove=0 riuscite=0 errori=0 senza_notizie=0 riparati={riparati} sospesi={sospesi}")
+        print(f"RIEPILOGO {conti} nuove=0 riuscite=0 errori=0 senza_notizie=0 riparati={riparati} scala={CONTATORI['scala']} sospesi={sospesi}")
         return
 
     async def prevedi_tutte():
@@ -311,7 +345,7 @@ def main():
     print(f"pubblicato nel torneo {a.torneo}" if a.invia else "NON pubblicato (manca --invia)")
     # riga letta dal motore su GitHub (prometeo_motore.yaml): una domanda persa vale 0, quindi tutto si conta
     print(f"RIEPILOGO {conti} nuove={len(domande)} riuscite={len(domande) - errori} errori={errori} "
-          f"senza_notizie={CONTATORI['senza_notizie']} riparati={riparati} sospesi={sospesi + len(COMMENTI_SOSPESI)}")
+          f"senza_notizie={CONTATORI['senza_notizie']} riparati={riparati} scala={CONTATORI['scala']} sospesi={sospesi + len(COMMENTI_SOSPESI)}")
     if errori:
         raise SystemExit(2)
 

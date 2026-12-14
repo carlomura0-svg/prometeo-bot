@@ -21,6 +21,12 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
 - **Engine** (`.github/workflows/prometeo_motore.yaml`): one job stays on for about 5 hours and 20 minutes and looks
   for new questions every 20 minutes. A question that fails is retried at most twice per job. The public logs show
   only counts and error types, never questions, reasoning or forecasts.
+- **Updates during the Fall 2026 season:**
+  - 14 December 2026: numeric scale guard (`scala_sbagliata` in `bot/prometeo.py`). A numeric or discrete run whose
+    forecast lies far outside the question's bounds, or (linear non-discrete questions with a positive lower bound) a
+    thousand times below the lower bound, is dropped as a unit error (e.g. millions written as units). The median of
+    the remaining runs is published; if too few remain, the question is retried later. Tested on the bounds of 383
+    past questions: no false alarms on 11,290 simulated sane forecasts, near-zero and lower-bound ones included.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
