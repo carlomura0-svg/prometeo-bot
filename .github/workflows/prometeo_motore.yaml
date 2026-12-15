@@ -7,8 +7,9 @@ name: Prometeo - motore (torneo d'autunno)
 #   lo permette: i workflow_dispatch lanciati col GITHUB_TOKEN creano sempre un lavoro nuovo.
 # - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
 #   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
-# - Per fermare il motore: annullare il lavoro acceso e quello in attesa (un lavoro annullato non lancia il successivo),
-#   oppure disattivare il workflow.
+# - Il lavoro successivo lo lancia un secondo lavoro ("successivo"), che parte anche se il motore muore prima della fine.
+# - Per fermare il motore: disattivare il workflow (Actions, "Disable workflow"), poi annullare il lavoro in attesa e
+#   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
 # - Nei progetti pubblici GitHub spegne i timer dopo 60 giorni senza attivita' nel repo: serve un commit ogni mese.
 # - 3 previsioni forti per domanda, unite con la mediana (decisione dell'11/12); al secondo tentativo una sola.
 # - Un errore su una domanda si riprova al giro dopo, al massimo 2 volte per lavoro (tentativi.json).
@@ -37,9 +38,13 @@ jobs:
   motore:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    outputs:
+      partenza: ${{ steps.partenza.outputs.t }}
+      fermo: ${{ steps.giri.outputs.fermo }}
     steps:
       - name: Ora di partenza
-        run: echo "PARTENZA=$(date +%s)" >> "$GITHUB_ENV"
+        id: partenza
+        run: echo "t=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Check out repository
         uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,11 +57,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
       - name: Un giro ogni 20 minuti per 5 ore
-        # sotto il limite del lavoro (350): se un giro si blocca restano i minuti per i registri e per il lavoro successivo
+        id: giri
+        # sotto il limite del lavoro (350): se un giro si blocca restano i minuti per i registri
         timeout-minutes: 330
         run: |
           # il torneo d'autunno accetta previsioni fino al 06/01/2027: dopo, il motore deve farsi sentire
-          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "GUASTO: stagione d'autunno finita, aggiornare TORNEI"; touch fermo.txt; exit 1; fi
+          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "GUASTO: stagione d'autunno finita, aggiornare TORNEI"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
           # l'ultimo giro parte entro 300 minuti dall'inizio del passo: restano circa 45 minuti prima del limite di 350
           FINE=$(( $(date +%s) + 300*60 ))
           GIRI=0
@@ -74,7 +80,7 @@ jobs:
             FUORI=$(echo "$RIGA" | grep -oE " fuori=[0-9]+" | cut -d= -f2 || true)
             SOSPESI=$(echo "$RIGA" | grep -oE " sospesi=[0-9]+" | cut -d= -f2 || true)
             GUASTO=""
-            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; touch fermo.txt; exit 1; fi
+            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
             if [ -z "$RIGA" ]; then GUASTO="giro rotto, nessun riepilogo"; ROTTI=$((ROTTI+1))
             else
               ROTTI=0
@@ -104,16 +110,25 @@ jobs:
           path: prometeo/dati/consumi_gemini.csv
           retention-days: 30
           if-no-files-found: ignore
+
+  successivo:
+    # lavoro a parte: lancia il successivo anche se il motore muore prima della fine (runner perso, limite di tempo);
+    # non dopo un annullamento, ne' dopo un guasto che ferma il motore (token non valido, stagione finita)
+    needs: motore
+    if: ${{ !cancelled() && needs.motore.outputs.fermo != 'si' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
       - name: Lavoro successivo (catena)
-        # anche dopo un guasto, ma non se il lavoro e' stato annullato: annullare e' il modo di fermare il motore
-        if: ${{ !cancelled() }}
         run: |
-          if [ "$(date -u +%Y%m%d)" -gt 20270107 ] || [ -f fermo.txt ]; then echo "motore fermo: nessun lavoro successivo"; exit 0; fi
-          # almeno 20 minuti fra due partenze, anche se il lavoro si e' rotto subito: niente lavori a raffica
-          if [ -z "${PARTENZA:-}" ]; then sleep 1200
-          else ATTESA=$(( PARTENZA + 1200 - $(date +%s) )); [ "$ATTESA" -le 0 ] || sleep "$ATTESA"; fi
+          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "stagione finita: nessun lavoro successivo"; exit 0; fi
+          # almeno 20 minuti fra due partenze, anche se il motore si e' rotto subito: niente lavori a raffica
+          case "${PARTENZA:-}" in
+            ''|*[!0-9]*) sleep 1200 ;;
+            *) ATTESA=$(( PARTENZA + 1200 - $(date +%s) )); [ "$ATTESA" -le 0 ] || sleep "$ATTESA" ;;
+          esac
           for TENTATIVO in 1 2 3; do
-            RISPOSTA=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            RISPOSTA=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST \
               -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$REPO/actions/workflows/prometeo_motore.yaml/dispatches" \
               -d '{"ref":"main"}' || true)
@@ -125,3 +140,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          PARTENZA: ${{ needs.motore.outputs.partenza }}
