@@ -30,6 +30,12 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 15 December 2026: each engine job starts the next one before it ends (a `workflow_dispatch` with the job's own
     token, at least 20 minutes apart), because GitHub's scheduler did not start the engine at all in its first 9 hours.
     The schedule stays as a backup every 2 hours. Forecasting code unchanged.
+  - 15 December 2026: hidden-instruction filter (`ISTRUZIONI` in `bot/notizie.py`). A linked page whose text addresses
+    the model reading it ("ignore previous instructions", "If you are an AI, ...", "Note to LLMs:", chat-format tokens,
+    also when split by invisible characters) is dropped whole, and such a headline is removed; the count appears in the
+    log as `istruzioni=`. Other pages and headlines reach the model exactly as before. Tested on 13,684 real headlines
+    and 72 real linked pages: no false alarms; of 5 Wikipedia pages about AI, only "Prompt injection" (which quotes an
+    attack) was dropped.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

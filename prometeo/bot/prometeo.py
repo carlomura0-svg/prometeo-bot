@@ -321,7 +321,7 @@ def main():
     scrivi_tentativi(a.tentativi, tentativi)
     if not domande:
         print(f"nessuna domanda nuova nel torneo {a.torneo}")
-        print(f"RIEPILOGO {conti} nuove=0 riuscite=0 errori=0 senza_notizie=0 riparati={riparati} scala={CONTATORI['scala']} sospesi={sospesi}")
+        print(f"RIEPILOGO {conti} nuove=0 riuscite=0 errori=0 senza_notizie=0 riparati={riparati} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} sospesi={sospesi}")
         return
 
     async def prevedi_tutte():
@@ -345,7 +345,7 @@ def main():
     print(f"pubblicato nel torneo {a.torneo}" if a.invia else "NON pubblicato (manca --invia)")
     # riga letta dal motore su GitHub (prometeo_motore.yaml): una domanda persa vale 0, quindi tutto si conta
     print(f"RIEPILOGO {conti} nuove={len(domande)} riuscite={len(domande) - errori} errori={errori} "
-          f"senza_notizie={CONTATORI['senza_notizie']} riparati={riparati} scala={CONTATORI['scala']} sospesi={sospesi + len(COMMENTI_SOSPESI)}")
+          f"senza_notizie={CONTATORI['senza_notizie']} riparati={riparati} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} sospesi={sospesi + len(COMMENTI_SOSPESI)}")
     if errori:
         raise SystemExit(2)
 

@@ -44,15 +44,18 @@ def notizie_google(domanda, quando):
             d = None
         if d is not None and d > quando:
             continue
-        voci.append((d, it.findtext("source") or "", it.findtext("title") or ""))
+        fonte, titolo = it.findtext("source") or "", it.findtext("title") or ""
+        if parla_al_modello(fonte + "\n" + titolo):  # titolo che parla al modello: si toglie e si conta
+            continue
+        voci.append((d, fonte, titolo))
     voci.sort(key=lambda v: v[0] or dt.datetime.min.replace(tzinfo=dt.timezone.utc), reverse=True)
     voci = voci[:20]
     testo = "\n".join(f"- {v[0].strftime('%Y-%m-%d') if v[0] else '?'} | {v[1]} | {v[2]}" for v in voci)
     return {"testo": testo or "(nessuna notizia trovata)", "n_articoli": len(voci)}
 
 
-# Pagine citate nella domanda, di solito la fonte di risoluzione (10/12 sera). L'idea viene da nostreambot e Pirohuni:
-# vedi kairos/biblioteca/studi_claude/bot_altrui_su_github.md. Solo HTTP, niente modelli.
+# Pagine citate nella domanda, di solito la fonte di risoluzione (10/12 sera). L'idea viene da nostreambot e Pirohuni,
+# due bot pubblici su GitHub. Solo HTTP, niente modelli.
 import gzip  # noqa: E402
 import html.parser  # noqa: E402
 import re  # noqa: E402
@@ -62,6 +65,38 @@ import zlib  # noqa: E402
 URL = re.compile(r"https?://[^\s)\]>\"'<]+")
 SALTA = ("script", "style", "noscript", "svg", "head", "nav", "header", "footer", "aside", "form")
 PRINCIPALE = ("main", "article")
+
+# Istruzioni nascoste (15/12): chi scrive una pagina puo' rivolgersi al modello che la legge ("ignore previous
+# instructions", "If you are an AI, ...", "Note to LLMs:", i segni dei formati di chat). Una pagina che ne contiene una
+# si scarta intera, un titolo si toglie; si contano nel RIEPILOGO (istruzioni=). Sulle pagine normali non cambia niente:
+# i caratteri invisibili si tolgono solo dal testo usato per il controllo, mai da quello dato al modello.
+_MODELLO = (r"(?:ais?|llms?|large\s+language\s+models?|language\s+models?|chatbots?|artificial\s+intelligences?|"
+            r"ai\s+(?:assistants?|agents?|models?|systems?|crawlers?|bots?))")
+_LEGGE = (r"(?:reading|processing|summari[sz]ing|analy[sz]ing|scraping|crawling|parsing|visiting|viewing|"
+          r"tasked|asked|instructed)")
+ISTRUZIONI = re.compile(
+    r"\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:the\s+|your\s+|these\s+|those\s+)?"
+    r"(?:previous|prior|above|earlier|preceding|foregoing|original)\s+(?:instructions?|prompts?|directions?|commands?)\b"
+    r"|\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:of\s+)?(?:the\s+|your\s+|these\s+|those\s+)?"
+    r"(?:instructions?|prompts?|directions?)\s+above\b"
+    r"|\b(?:ignore|disregard|forget)\s+everything\s+(?:above|before\s+this\s+(?:message|prompt|line|text))\b"
+    rf"|\b(?:if|when)\s+you(?:\s+are|['\u2019]re)\s+(?:an?\s+)?{_MODELLO}(?:\s*[,:;]|\s+{_LEGGE}\b)"
+    rf"|\b(?:note|message|instructions?|notice)\s+(?:to|for)\s+(?:any\s+|all\s+)?{_MODELLO}\s*:"
+    rf"|\b{_MODELLO}\s+{_LEGGE}\s+this\s+(?:page|text|document|site|website|article|content)\b"
+    r"|<\|(?:im_start|im_end|endoftext|system)\|>|\[/?INST\]|<<SYS>>|<(?:start|end)_of_turn>",
+    re.IGNORECASE)
+_INVISIBILI = re.compile("[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
+TOLTE = {"istruzioni": 0}
+_CONTA = threading.Lock()  # le letture girano in fili diversi (asyncio.to_thread): il conteggio non deve perdersi
+
+
+def parla_al_modello(testo):
+    """Vero se il testo contiene una frase rivolta al modello che lo legge (vedi ISTRUZIONI); la conta in TOLTE."""
+    if not ISTRUZIONI.search(_INVISIBILI.sub("", testo or "")):
+        return False
+    with _CONTA:
+        TOLTE["istruzioni"] += 1
+    return True
 
 
 class _Testo(html.parser.HTMLParser):
@@ -135,4 +170,12 @@ def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=2500, tempo_max=30)
     fine = time.time() + tempo_max
     for f in fili:
         f.join(max(0.0, fine - time.time()))
-    return "\n\n".join(f"[{u}]\n{risultati[u][:max_caratteri]}" for u in indirizzi if risultati.get(u))
+    tenute = []
+    for u in indirizzi:
+        t = (risultati.get(u) or "")[:max_caratteri]
+        if not t:
+            continue
+        if parla_al_modello(t):  # pagina che parla al modello: si scarta intera e si conta
+            continue
+        tenute.append(f"[{u}]\n{t}")
+    return "\n\n".join(tenute)
