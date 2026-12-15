@@ -2,22 +2,32 @@ name: Prometeo - motore (torneo d'autunno)
 
 # Il motore della gara: Prometeo nel torneo d'autunno FutureEval 2026 (id 33121, previsioni fino al 06/01/2027).
 # - Le domande restano aperte 3 ore, a ore casuali (pagina Metaculus 38928).
-# - Il timer di GitHub sui progetti quieti scatta in ritardo: un costruttore misurava ~2,3 ore invece di 20 minuti
-#   (quaderno Metaculus 46789). Quindi un solo lavoro resta acceso ~5 ore e controlla ogni 20 minuti; il timer
-#   tiene in coda il lavoro successivo (concurrency: uno acceso, uno in attesa).
-# - Minuti 7 e 37: GitHub sconsiglia l'inizio dell'ora, quando i lavori in coda possono saltare.
+# - Un lavoro resta acceso ~5 ore e controlla ogni 20 minuti; prima di chiudersi lancia da se' il successivo (catena).
+#   Il timer di GitHub sui progetti nuovi puo' non scattare per ore: il 14-15/12/2026 nessuna partenza in 9 ore. GitHub
+#   lo permette: i workflow_dispatch lanciati col GITHUB_TOKEN creano sempre un lavoro nuovo.
+# - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
+#   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
+# - Per fermare il motore: annullare il lavoro acceso e quello in attesa (un lavoro annullato non lancia il successivo),
+#   oppure disattivare il workflow.
 # - Nei progetti pubblici GitHub spegne i timer dopo 60 giorni senza attivita' nel repo: serve un commit ogni mese.
 # - 3 previsioni forti per domanda, unite con la mediana (decisione dell'11/12); al secondo tentativo una sola.
 # - Un errore su una domanda si riprova al giro dopo, al massimo 2 volte per lavoro (tentativi.json).
 # - Rosso solo per i guasti veri (revisione R2 del 14/12): giro senza riepilogo (2 di fila: rosso subito), domanda
 #   saltata dopo 2 tentativi, domande fuori torneo, commento obbligatorio mancante, stagione finita (dopo il 07/01/2027).
 #   Token non valido: rosso subito. Altri giri rotti: rosso subito solo dopo 4 di fila (un guasto breve di Metaculus non
-#   deve spegnere il motore, perche' il timer di GitHub puo' tardare ore).
+#   deve spegnere il motore, perche' il timer di GitHub puo' tardare ore). Catena interrotta: rosso.
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "23 */2 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/prometeo_motore.yaml"]
+
+permissions:
+  contents: read
+  actions: write
 
 concurrency:
   group: prometeo
@@ -28,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
+      - name: Ora di partenza
+        run: echo "PARTENZA=$(date +%s)" >> "$GITHUB_ENV"
       - name: Check out repository
         uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,9 +52,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
       - name: Un giro ogni 20 minuti per 5 ore
+        # sotto il limite del lavoro (350): se un giro si blocca restano i minuti per i registri e per il lavoro successivo
+        timeout-minutes: 330
         run: |
           # il torneo d'autunno accetta previsioni fino al 06/01/2027: dopo, il motore deve farsi sentire
-          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "GUASTO: stagione d'autunno finita, aggiornare TORNEI"; exit 1; fi
+          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "GUASTO: stagione d'autunno finita, aggiornare TORNEI"; touch fermo.txt; exit 1; fi
           # l'ultimo giro parte entro 300 minuti dall'inizio del passo: restano circa 45 minuti prima del limite di 350
           FINE=$(( $(date +%s) + 300*60 ))
           GIRI=0
@@ -60,7 +74,7 @@ jobs:
             FUORI=$(echo "$RIGA" | grep -oE " fuori=[0-9]+" | cut -d= -f2 || true)
             SOSPESI=$(echo "$RIGA" | grep -oE " sospesi=[0-9]+" | cut -d= -f2 || true)
             GUASTO=""
-            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; exit 1; fi
+            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; touch fermo.txt; exit 1; fi
             if [ -z "$RIGA" ]; then GUASTO="giro rotto, nessun riepilogo"; ROTTI=$((ROTTI+1))
             else
               ROTTI=0
@@ -90,3 +104,24 @@ jobs:
           path: prometeo/dati/consumi_gemini.csv
           retention-days: 30
           if-no-files-found: ignore
+      - name: Lavoro successivo (catena)
+        # anche dopo un guasto, ma non se il lavoro e' stato annullato: annullare e' il modo di fermare il motore
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270107 ] || [ -f fermo.txt ]; then echo "motore fermo: nessun lavoro successivo"; exit 0; fi
+          # almeno 20 minuti fra due partenze, anche se il lavoro si e' rotto subito: niente lavori a raffica
+          if [ -z "${PARTENZA:-}" ]; then sleep 1200
+          else ATTESA=$(( PARTENZA + 1200 - $(date +%s) )); [ "$ATTESA" -le 0 ] || sleep "$ATTESA"; fi
+          for TENTATIVO in 1 2 3; do
+            RISPOSTA=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/workflows/prometeo_motore.yaml/dispatches" \
+              -d '{"ref":"main"}' || true)
+            if [ "$RISPOSTA" = "204" ]; then echo "lavoro successivo lanciato"; exit 0; fi
+            echo "tentativo $TENTATIVO: risposta $RISPOSTA"
+            sleep 60
+          done
+          echo "GUASTO: catena interrotta, il lavoro successivo non e' partito"; exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}

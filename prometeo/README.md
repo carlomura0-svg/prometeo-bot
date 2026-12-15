@@ -27,6 +27,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     thousand times below the lower bound, is dropped as a unit error (e.g. millions written as units). The median of
     the remaining runs is published; if too few remain, the question is retried later. Tested on the bounds of 383
     past questions: no false alarms on 11,290 simulated sane forecasts, near-zero and lower-bound ones included.
+  - 15 December 2026: each engine job starts the next one before it ends (a `workflow_dispatch` with the job's own
+    token, at least 20 minutes apart), because GitHub's scheduler did not start the engine at all in its first 9 hours.
+    The schedule stays as a backup every 2 hours. Forecasting code unchanged.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
