@@ -36,6 +36,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     log as `istruzioni=`. Other pages and headlines reach the model exactly as before. Tested on 13,684 real headlines
     and 72 real linked pages: no false alarms; of 5 Wikipedia pages about AI, only "Prompt injection" (which quotes an
     attack) was dropped.
+  - 15 December 2026: linked pages on polymarket.com and kalshi.com are no longer read (`oscurato` in
+    `bot/notizie.py`). Both sites are blocked in Italy, and the bot does not reach them through GitHub's servers abroad
+    either. Other linked pages are read as before.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

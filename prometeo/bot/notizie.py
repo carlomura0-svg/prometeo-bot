@@ -63,6 +63,17 @@ import threading  # noqa: E402
 import zlib  # noqa: E402
 
 URL = re.compile(r"https?://[^\s)\]>\"'<]+")
+# Polymarket e Kalshi sono oscurati in Italia (blocco dei Monopoli): le loro pagine il bot non le legge, nemmeno dai
+# server esteri di GitHub (15/12).
+OSCURATI = ("polymarket.com", "kalshi.com")
+
+
+def oscurato(u):
+    try:
+        host = (urllib.parse.urlsplit(u).hostname or "").lower().rstrip(".")
+    except ValueError:  # indirizzo malformato: non e' uno dei due siti
+        return False
+    return any(host == d or host.endswith("." + d) for d in OSCURATI)
 SALTA = ("script", "style", "noscript", "svg", "head", "nav", "header", "footer", "aside", "form")
 PRINCIPALE = ("main", "article")
 
@@ -153,7 +164,7 @@ def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=2500, tempo_max=30)
     for t in testi:
         for u in URL.findall(t or ""):
             u = u.rstrip(".,;:#")
-            if "metaculus.com" not in u and u not in indirizzi:
+            if "metaculus.com" not in u and not oscurato(u) and u not in indirizzi:
                 indirizzi.append(u)
     indirizzi = indirizzi[:max_pagine]
     risultati = {}
