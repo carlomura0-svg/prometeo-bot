@@ -170,10 +170,66 @@ def testo_pagina(url, max_byte=1_500_000):
     return re.sub(r"\s+", " ", testo).strip()
 
 
-def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=2500, tempo_max=30):
-    """Testo delle prime pagine citate nei testi della domanda (esclusa Metaculus), lette in parallelo.
+# Fonti ufficiali per le serie USA che tornano spesso (16/12). Se il titolo parla di una di queste serie, il bot
+# legge anche la pagina ufficiale: cosi' al modello arriva il valore di oggi. Condizioni d'uso lette: dati pubblici.
+# Ogni riga: nome per il modello, cosa deve dire il titolo, se deve nominare gli Stati Uniti, indirizzo.
+# IN_CODA: pagine con tutta la storia, dove i valori piu' recenti stanno in fondo: se ne legge la fine.
+IN_CODA, CODA = ("/dnav/pet/hist/",), 2000
+_USA = re.compile(r"\bU\.?S\.?(?:A\.?)?(?![A-Za-z])|\bUnited States\b|\bAmerican?\b")
+_BLS = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
+_TOTALE = r"^(?!.*\b(?:PCE|core|shelter|food|energy|excluding|PPI|producer)\b)"  # solo l'indice totale dei prezzi al consumo
+UFFICIALI = tuple((nome, re.compile(regola, re.IGNORECASE), usa, url) for nome, regola, usa, url in (
+    ("Federal Reserve H.15, daily Treasury yields and fed funds",
+     r"^(?!.*\b(?:UK|U\.K\.|gilts?|german\w*|bunds?)(?!\w)).*(?:\bUST\b|\btreasury (?:yield|bond|note|bill)"
+     r"|\d-year (?:U\.?S\.? )?treasur|\bNOB spread)", False,
+     "https://www.federalreserve.gov/releases/h15/"),
+    ("Federal Reserve, history of the federal funds target range",
+     r"\bfed(?:eral)? funds\b|\bFOMC\b|\b(?:the fed|federal reserve)\b.*\b(?:rates?|cuts?|hikes?|raises?)\b", False,
+     "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"),
+    ("EIA, weekly U.S. gasoline and diesel prices",
+     r"(?<!natural )\bgas(?:oline)? prices?\b|\bprices? (?:of|for) (?:regular )?(?:gas|gasoline|diesel)\b|\bdiesel prices?\b",
+     True, "https://www.eia.gov/petroleum/gasdiesel/"),
+    ("EIA, daily Europe Brent crude spot price (not futures), dollars per barrel, Monday to Friday, latest week last",
+     r"\bBrent\b", False, "https://www.eia.gov/dnav/pet/hist/RBRTED.htm"),
+    ("EIA, daily WTI Cushing crude spot price (not futures), dollars per barrel, Monday to Friday, latest week last",
+     r"\bWTI\b|\bWest Texas Intermediate\b", False, "https://www.eia.gov/dnav/pet/hist/RWTCD.htm"),
+    ("EIA, weekly U.S. petroleum stocks in thousand barrels, SPR included",
+     r"\bStrategic Petroleum Reserve\b|\bU\.?S\.? (?:commercial )?crude oil (?:inventories|stocks)\b", False,
+     "https://www.eia.gov/dnav/pet/pet_stoc_wstk_dcu_nus_w.htm"),
+    ("BLS, U.S. unemployment rate U-3, seasonally adjusted, percent", r"\bunemployment rate\b|\bU-3\b", True,
+     _BLS + "LNS14000000"),
+    ("BLS, U.S. total nonfarm employment, seasonally adjusted, thousands",
+     r"\bnon-?farm (?:payroll employment|employment|jobs)\b|\bjobs will the U\.?S\.?", False, _BLS + "CES0000000001"),
+    ("BLS, U.S. average hourly earnings, total private, seasonally adjusted, dollars", r"\baverage hourly earnings\b", True,
+     _BLS + "CES0500000003"),
+    ("BLS, U.S. average weekly hours, total private, seasonally adjusted", r"\baverage weekly hours\b", True,
+     _BLS + "CES0500000002"),
+    ("BLS, U.S. labor force participation rate, seasonally adjusted, percent", r"\blabor force participation\b", True,
+     _BLS + "LNS11300000"),
+    ("BLS, U.S. CPI-U all items index, seasonally adjusted (for month-over-month changes)",
+     _TOTALE + r"(?=.*\b(?:month[- ]over[- ]month|monthly)\b).*\bCPI\b", True, _BLS + "CUSR0000SA0"),
+    ("BLS, U.S. CPI-U all items index, not seasonally adjusted (for 12-month changes)",
+     _TOTALE + r"(?!.*\b(?:month[- ]over[- ]month|monthly)\b).*(?:\bCPI\b|\bconsumer price index\b|\binflation rate\b)",
+     True, _BLS + "CUUR0000SA0"),
+    ("NOAA, monthly CO2 at Mauna Loa", r"\bMauna Loa\b", False, "https://gml.noaa.gov/ccgg/trends/"),
+    ("U.S. Census Bureau, housing starts and building permits", r"\bhousing starts\b|\bbuilding permits\b", True,
+     "https://www.census.gov/construction/nrc/current/index.html"),
+))
+
+
+def fonti_ufficiali(titolo, massimo=2):
+    """[(nome, indirizzo)] delle pagine ufficiali per la serie di cui parla il titolo; di solito nessuna o una."""
+    titolo = titolo or ""
+    return [(nome, url) for nome, regola, usa, url in UFFICIALI
+            if regola.search(titolo) and (not usa or _USA.search(titolo))][:massimo]
+
+
+def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=8000, tempo_max=30):
+    """Testo delle prime pagine citate nei testi della domanda (esclusa Metaculus), lette in parallelo, piu' la pagina
+    ufficiale della serie se il titolo (il primo testo) parla di una di quelle in UFFICIALI.
 
     Al massimo max_caratteri a pagina e tempo_max secondi in tutto: una pagina che non risponde non ferma il bot.
+    Fino al 16/12 il taglio era a 2500: nelle pagine ufficiali il valore di oggi restava spesso fuori.
     """
     indirizzi = []
     for t in testi:
@@ -182,6 +238,8 @@ def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=2500, tempo_max=30)
             if "metaculus.com" not in u and not oscurato(u) and u not in indirizzi:
                 indirizzi.append(u)
     indirizzi = indirizzi[:max_pagine]
+    ufficiali = {u: nome for nome, u in fonti_ufficiali(testi[0] if testi else "")}
+    indirizzi += [u for u in ufficiali if u not in indirizzi]
     risultati = {}
 
     def leggi_una(u):
@@ -198,10 +256,12 @@ def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=2500, tempo_max=30)
         f.join(max(0.0, fine - time.time()))
     tenute = []
     for u in indirizzi:
-        t = (risultati.get(u) or "")[:max_caratteri]
+        t = risultati.get(u) or ""
+        t = t[-CODA:] if u in ufficiali and any(c in u for c in IN_CODA) else t[:max_caratteri]
         if not t:
             continue
         if parla_al_modello(t):  # pagina che parla al modello: si scarta intera e si conta
             continue
-        tenute.append(f"[{u}]\n{t}")
+        etichetta = f" (official source: {ufficiali[u]})" if u in ufficiali else ""
+        tenute.append(f"[{u}]{etichetta}\n{t}")
     return "\n\n".join(tenute)

@@ -8,7 +8,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   its data sources (CBOE and Yahoo Finance) do not allow this use without written permission.
 - **All questions** now go through the template's prompts, with:
   - research: recent Google News headlines for the question, plus the text of the pages linked in the question
-    (often the resolution source), read in parallel with a 30-second cap (`bot/notizie.py`);
+    (often the resolution source) and, when the title names one of a few recurring U.S. series, the official page of
+    that series (Federal Reserve, EIA, BLS, Census Bureau, NOAA), read in parallel with a 30-second cap
+    (`bot/notizie.py`);
   - model: an API model with a fallback chain of strong models only (`bot/cervello_api.py`, `bot/gemini_api.py`);
     if none answers, the question is skipped, because an unanswered question scores 0 while weak
     models score below the field average;
@@ -53,8 +55,14 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 16 December 2026: statistical branch switched off (`RICETTE` in `serie/ricette.py` is empty). The terms of CBOE and
     Yahoo Finance do not allow automated use of their data without written permission. Questions on the VIX and on
     futures return spreads are now forecast by the model, like all the others. For the same reason, linked pages on
-    yahoo.com, cboe.com and stlouisfed.org (FRED) are no longer read (`oscurato` in `bot/notizie.py`). Nothing else
-    changed.
+    yahoo.com, cboe.com and stlouisfed.org (FRED) are no longer read (`oscurato` in `bot/notizie.py`), not even
+    through a redirect.
+  - 16 December 2026: official data pages (`UFFICIALI` in `bot/notizie.py`). When the title names one of 15 recurring
+    series (for example Treasury yields, U.S. gasoline prices, the U.S. unemployment rate), the bot also reads the
+    official page, so the latest published value reaches the model. Up to 8,000 characters of each page are now kept
+    instead of 2,500: on several official pages the latest value came after the old cut. On 1,107 past questions the
+    rule matched 61 titles and no wrong series. The prompts, the models and the way forecasts are combined are the
+    same.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
