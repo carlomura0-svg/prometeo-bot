@@ -39,6 +39,17 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 15 December 2026: linked pages on polymarket.com and kalshi.com are no longer read (`oscurato` in
     `bot/notizie.py`). Both sites are blocked in Italy, and the bot does not reach them through GitHub's servers abroad
     either. Other linked pages are read as before.
+  - 16 December 2026: new-season detection (`tornei_nuovi` in `bot/prometeo.py`). In tournament mode the engine also
+    works on a seasonal bot tournament that has just opened: only a bots-only tournament (`type` "tournament",
+    `bot_leaderboard_status` "bots_only") with an exact season name ("Spring 2027 FutureEval Bot Tournament" or
+    "... FutureEval"), from 2027 on, already started and not closed. MiniBench and every other tournament stay out.
+    Each round prepares every tournament first, then makes all forecasts in a single asyncio run. A question listed
+    in two tournaments is forecast once. The summary line adds up all tournaments and reports `tornei_nuovi=`,
+    `tornei_rotti=` and `elenco_letto=`. With more than one tournament, a tournament that fails counts as a fault and
+    the others go on; an unreadable or empty tournament list is a fault too. The engine no longer stops on 7 January
+    2027: after 31 January 2027 it stops at the first round that read the tournament list and found no open season.
+    After such a stop the backup timer still starts a job every 2 hours, which makes one round and turns red again
+    until a season opens. Forecasting code unchanged.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

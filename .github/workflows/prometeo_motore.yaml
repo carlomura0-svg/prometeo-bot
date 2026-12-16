@@ -1,6 +1,7 @@
-name: Prometeo - motore (torneo d'autunno)
+name: Prometeo - motore (tornei per bot)
 
-# Il motore della gara: Prometeo nel torneo d'autunno FutureEval 2026 (id 33121, previsioni fino al 06/01/2027).
+# Il motore della gara: Prometeo nel torneo d'autunno FutureEval 2026 (id 33121, previsioni fino al 06/01/2027) e, da
+# solo, nella stagione per bot che apre dopo (scelta A del 15/12/2026).
 # - Le domande restano aperte 3 ore, a ore casuali (pagina Metaculus 38928).
 # - Un lavoro resta acceso ~5 ore e controlla ogni 20 minuti; prima di chiudersi lancia da se' il successivo (catena).
 #   Il timer di GitHub sui progetti nuovi puo' non scattare per ore: il 14-15/12/2026 nessuna partenza in 9 ore. GitHub
@@ -13,8 +14,12 @@ name: Prometeo - motore (torneo d'autunno)
 # - Nei progetti pubblici GitHub spegne i timer dopo 60 giorni senza attivita' nel repo: serve un commit ogni mese.
 # - 3 previsioni forti per domanda, unite con la mediana (decisione dell'11/12); al secondo tentativo una sola.
 # - Un errore su una domanda si riprova al giro dopo, al massimo 2 volte per lavoro (tentativi.json).
-# - Rosso solo per i guasti veri (revisione R2 del 14/12): giro senza riepilogo (2 di fila: rosso subito), domanda
-#   saltata dopo 2 tentativi, domande fuori torneo, commento obbligatorio mancante, stagione finita (dopo il 07/01/2027).
+# - Rosso solo per i guasti veri (revisione R2 del 14/12): giro senza riepilogo (4 di fila: rosso subito), domanda
+#   saltata dopo 2 tentativi, domande fuori torneo, commento obbligatorio mancante, torneo nuovo rotto (R9, 15/12).
+# - Stagione nuova automatica (scelta A del 15/12/2026): la catena resta viva finche' c'e' una stagione per bot aperta;
+#   dopo il 31/01/2027 si ferma, rossa, al primo giro che ha letto l'elenco dei tornei senza trovarne una. Dopo il
+#   fermo il timer di riserva lancia ancora un lavoro ogni 2 ore: un giro, poi di nuovo rosso, finche' non apre una
+#   stagione (allarme voluto, nessun consumo di AI). Elenco dei tornei non letto o vuoto: guasto (R10).
 #   Token non valido: rosso subito. Altri giri rotti: rosso subito solo dopo 4 di fila (un guasto breve di Metaculus non
 #   deve spegnere il motore, perche' il timer di GitHub puo' tardare ore). Catena interrotta: rosso.
 
@@ -61,8 +66,8 @@ jobs:
         # sotto il limite del lavoro (350): se un giro si blocca restano i minuti per i registri
         timeout-minutes: 330
         run: |
-          # il torneo d'autunno accetta previsioni fino al 06/01/2027: dopo, il motore deve farsi sentire
-          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "GUASTO: stagione d'autunno finita, aggiornare TORNEI"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
+          # Il fermo del 07/01/2027 (fine dell'autunno) e' tolto: dopo la catena resta viva per la stagione nuova
+          # (scelta A del 15/12/2026, revisione R9 D1). Il fermo e' nel giro: dopo il 31/01/2027, senza stagioni aperte.
           # l'ultimo giro parte entro 300 minuti dall'inizio del passo: restano circa 45 minuti prima del limite di 350
           FINE=$(( $(date +%s) + 300*60 ))
           GIRI=0
@@ -74,12 +79,17 @@ jobs:
             GIRI=$((GIRI+1))
             if uv run python prometeo/bot/prometeo.py --torneo autunno --invia --quante 30 --previsioni 3 --tentativi tentativi.json > giro.txt 2>&1; then CODICE=0; else CODICE=$?; fi
             # nel registro pubblico solo conteggi e tipi di errore, mai domande, ragionamenti o previsioni
-            R=$(grep -E "^(RIEPILOGO|ERRORE)" giro.txt | tr '\n' ' ' | cut -c1-400 || true)
+            # il RIEPILOGO per primo: con molte righe ERRORE il taglio non deve toglierlo (R10-5)
+            R=$( { grep -E "^RIEPILOGO" giro.txt | tail -1 || true; grep -E "^ERRORE" giro.txt || true; } | tr '\n' ' ' | cut -c1-600 || true)
             RIGA=$(grep -E "^RIEPILOGO" giro.txt | tail -1 || true)
             SALTATE=$(echo "$RIGA" | grep -oE " saltate=[0-9]+" | cut -d= -f2 || true)
             FUORI=$(echo "$RIGA" | grep -oE " fuori=[0-9]+" | cut -d= -f2 || true)
             SOSPESI=$(echo "$RIGA" | grep -oE " sospesi=[0-9]+" | cut -d= -f2 || true)
+            TROTTI=$(echo "$RIGA" | grep -oE " tornei_rotti=[0-9]+" | cut -d= -f2 || true)
+            NUOVI=$(echo "$RIGA" | grep -oE " tornei_nuovi=[0-9]+" | cut -d= -f2 || true)
+            LETTO=$(echo "$RIGA" | grep -oE " elenco_letto=[0-9]+" | cut -d= -f2 || true)
             GUASTO=""
+            FERMA=0
             if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
             if [ -z "$RIGA" ]; then GUASTO="giro rotto, nessun riepilogo"; ROTTI=$((ROTTI+1))
             else
@@ -87,11 +97,17 @@ jobs:
               if [ "${SALTATE:-0}" -gt 0 ]; then GUASTO="domanda persa dopo 2 tentativi"
               elif [ "${FUORI:-0}" -gt 0 ]; then GUASTO="domande fuori torneo"
               elif [ "${SOSPESI:-0}" -gt 0 ]; then GUASTO="commento obbligatorio mancante"
+              elif [ "${TROTTI:-0}" -gt 0 ]; then GUASTO="torneo rotto"
+              elif [ "${LETTO:-1}" -eq 0 ]; then GUASTO="elenco dei tornei non letto"
               fi
+              # fermo della catena: dopo il 31/01/2027, elenco dei tornei letto e nessuna stagione per bot aperta
+              if [ "$(date -u +%Y%m%d)" -gt 20270131 ] && [ "${LETTO:-0}" -eq 1 ] && [ "${NUOVI:-0}" -eq 0 ]; then FERMA=1; GUASTO="${GUASTO:+$GUASTO; }dopo il 31/01/2027 nessuna stagione per bot aperta: catena fermata"; fi
             fi
             [ -z "$GUASTO" ] || GRAVI=$((GRAVI+1))
             echo "giro $GIRI $(date -u +%H:%M) codice $CODICE: ${R:-nessun riepilogo} ${GUASTO:+GUASTO: $GUASTO}"
             echo "| $(date -u +%H:%M) | codice $CODICE ${R:-nessun riepilogo} | ${GUASTO:--} |" >> "$GITHUB_STEP_SUMMARY"
+            # il giro del fermo resta scritto nel riassunto prima di uscire (R10-7)
+            if [ "$FERMA" -eq 1 ]; then echo "GUASTO: $GUASTO"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
             if [ "$ROTTI" -ge 4 ]; then echo "4 giri rotti di fila: rosso subito"; exit 1; fi
             [ $(( $(date +%s) + 1200 )) -lt "$FINE" ] || break
             sleep 1200
@@ -121,7 +137,7 @@ jobs:
     steps:
       - name: Lavoro successivo (catena)
         run: |
-          if [ "$(date -u +%Y%m%d)" -gt 20270107 ]; then echo "stagione finita: nessun lavoro successivo"; exit 0; fi
+          # niente fermo a data fissa qui (R9, D1): decide il motore, con fermo=si
           # almeno 20 minuti fra due partenze, anche se il motore si e' rotto subito: niente lavori a raffica
           case "${PARTENZA:-}" in
             ''|*[!0-9]*) sleep 1200 ;;

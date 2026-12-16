@@ -6,7 +6,9 @@
   - la ricerca sono i titoli di Google News;
   - il cervello e' un modello via API con catena di riserva (cervello_api.py).
 - Sicurezza: si pubblica solo nei tornei dell'elenco TORNEI, e solo col token del bot.
-  - Il torneo d'autunno 33121 e' nell'elenco col si' di Carlo del 14/12/2026 sera.
+  - Il torneo d'autunno 33121 e' nell'elenco col si' del proprietario del 14/12/2026 sera.
+  - La stagione nuova dei tornei per bot entra da sola appena apre (scelta A del proprietario del 15/12/2026, tornei_nuovi):
+    solo un torneo per soli bot con un nome di stagione esatto; MiniBench e ogni altro torneo restano fuori.
   - Sul torneo vero si gira solo per pubblicare (--invia) e mai col modello leggero: provarlo senza pubblicare sarebbe
     un'anteprima vietata dalle regole di FutureEval.
 Uso: python prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K] [--leggero] [--post ID]
@@ -19,6 +21,7 @@ import contextvars
 import json
 import logging
 import os
+import re
 import sys
 import time
 from datetime import date, datetime, timezone
@@ -42,7 +45,7 @@ from cervello_api import FORTE, LEGGERO, CervelloApi  # noqa: E402
 import lettura  # noqa: E402
 
 # Tornei in cui il bot puo' lavorare: nome -> (id per l'API, slug che ogni domanda deve avere).
-# - L'autunno col si' di Carlo del 14/12/2026 sera; slug letto dall'API lo stesso giorno.
+# - L'autunno col si' del proprietario del 14/12/2026 sera; slug letto dall'API lo stesso giorno.
 # - MiniBench volutamente fuori: il premio in crediti guarda solo la prima MiniBench a cui si partecipa (pagina 38928).
 TORNEI = {
     "prova": ("bot-testing-area", "bot-testing-area"),
@@ -272,11 +275,102 @@ def scrivi_tentativi(percorso, dati):
             json.dump(dati, f)
 
 
+# Stagione nuova (scelta A del proprietario, 15/12/2026): quando Metaculus apre la stagione dopo, il motore ci lavora da solo.
+# Entra solo un torneo per soli bot (revisione R9, D2: il nome da solo non basta) con un nome di stagione esatto, dal
+# 2027, gia' iniziato e non chiuso. Se l'elenco dei tornei non si legge si lavora come prima, solo sull'elenco TORNEI,
+# e il RIEPILOGO lo dice (elenco_letto=0).
+STAGIONE = re.compile(r"^(Spring|Summer|Fall|Winter) (20\d\d) FutureEval(?: Bot Tournament)?$")
+
+
+def _data(testo):
+    """Data dell'API in UTC; None se manca o non si legge."""
+    try:
+        d = datetime.fromisoformat(str(testo).replace("Z", "+00:00")) if testo else None
+    except ValueError:
+        return None
+    return d.replace(tzinfo=timezone.utc) if d is not None and d.tzinfo is None else d
+
+
+def elenco_tornei():
+    """Tutti i tornei dell'API, anche se un giorno arrivassero a pagine (R9, D4): al massimo 20, sempre da metaculus.com."""
+    dati = _api_metaculus("projects/tournaments/")
+    if isinstance(dati, list):
+        if not dati:
+            raise ValueError("elenco dei tornei vuoto")
+        return dati
+    elenco, pagine = list(dati.get("results") or []), 1
+    while dati.get("next") and pagine < 20:
+        dati = _api_metaculus(str(dati["next"]).split("/api/", 1)[1])
+        elenco += dati.get("results") or []
+        pagine += 1
+    if not elenco:  # R10-1: un elenco vuoto non e' "nessuna stagione", e' un guasto da vedere
+        raise ValueError("elenco dei tornei vuoto")
+    return elenco
+
+
+def tornei_nuovi(adesso=None, elenco=None):
+    """Tornei di stagione per bot aperti adesso e non ancora in TORNEI: [(nome, id, slug)]."""
+    adesso = adesso or datetime.now(timezone.utc)
+    elenco = elenco_tornei() if elenco is None else elenco
+    noti = {x for v in TORNEI.values() for x in v}
+    trovati = []
+    for t in elenco:
+        m = STAGIONE.match((t.get("name") or "").strip())
+        if (not m or int(m.group(2)) < 2027 or t.get("type") != "tournament"
+                or t.get("bot_leaderboard_status") != "bots_only"
+                or not t.get("id") or t.get("id") in noti or not t.get("slug") or t.get("slug") in noti):
+            continue
+        inizio, fine = _data(t.get("start_date")), _data(t.get("close_date"))
+        if inizio is None or inizio > adesso or (fine is not None and fine <= adesso):
+            continue
+        trovati.append((m.group(1).lower() + m.group(2), t.get("id"), t.get("slug")))
+    return trovati
+
+
+def chiave(q):
+    """Una domanda, non un post: un post a gruppi ne ha piu' d'una."""
+    return str(q.id_of_question or q.id_of_post)
+
+
+def prepara_torneo(nome, id_torneo, slug, a, testi, file_testi, tentativi, visti):
+    """Fase 1 di un torneo, senza AI: lettura, filtri, ronda dei commenti, tentativi. Torna (conti, prime, riprese)."""
+    tutte = MetaculusClient().get_all_open_questions_from_tournament(id_torneo)
+    nel_torneo = [q for q in tutte if slug in (q.tournament_slugs or [])]
+    fuori = len(tutte) - len(nel_torneo)  # prima del filtro --post: conta solo le domande di altri tornei
+    # R9, D5: una domanda gia' vista in un altro torneo in questo giro non si tocca due volte
+    nel_torneo = [q for q in nel_torneo if chiave(q) not in visti]
+    visti.update(chiave(q) for q in nel_torneo)
+    riparati, sospesi = ronda_commenti(nel_torneo, testi) if a.invia else (0, 0)
+    scrivi_tentativi(file_testi, testi)
+    if a.post:
+        nel_torneo = [q for q in nel_torneo if q.id_of_post == a.post]
+    gia_fatte = [q for q in nel_torneo if q.already_forecasted]
+    saltate = [q for q in nel_torneo if not q.already_forecasted
+               and tentativi.get(chiave(q), 0) >= MAX_TENTATIVI]
+    candidate = [q for q in nel_torneo if not q.already_forecasted
+                 and tentativi.get(chiave(q), 0) < MAX_TENTATIVI]
+    domande = candidate[:a.quante]
+    # revisione R2, D3: al secondo tentativo una previsione sola, cosi' una domanda difettosa non brucia la quota
+    riprese = [q for q in domande if tentativi.get(chiave(q), 0) >= 1]
+    prime = [q for q in domande if tentativi.get(chiave(q), 0) == 0]
+    conti = {"aperte": len(tutte), "fuori": fuori, "gia_fatte": len(gia_fatte), "saltate": len(saltate),
+             "rimandate": len(candidate) - len(domande), "nuove": len(domande), "riparati": riparati, "sospesi": sospesi}
+    for q in saltate:  # gia' contate nel RIEPILOGO (saltate=): niente riga ERRORE a ogni giro
+        print(f"saltata post {q.id_of_post} (domanda {chiave(q)}): gia' {tentativi[chiave(q)]} tentativi in questo lavoro")
+    for q in domande:
+        print(f"domanda {q.id_of_post} ({type(q).__name__}): {q.question_text[:90]}")
+        tentativi[chiave(q)] = tentativi.get(chiave(q), 0) + 1  # contato prima: vale anche se il giro cade
+    scrivi_tentativi(a.tentativi, tentativi)
+    if not domande:
+        print(f"nessuna domanda nuova nel torneo {nome}")
+    return conti, prime, riprese
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--torneo", choices=sorted(TORNEI), default="prova", help="dove lavorare (predefinito: prova)")
     ap.add_argument("--invia", action="store_true", help="pubblica nel torneo scelto (senza: solo calcolo)")
-    ap.add_argument("--quante", type=int, default=1, help="quante domande nuove al massimo")
+    ap.add_argument("--quante", type=int, default=1, help="quante domande nuove al massimo, per torneo")
     ap.add_argument("--previsioni", type=int, default=1, help="previsioni per domanda (il bot di esempio ne fa 5; "
                     "la quota gratuita dei modelli forti non e' verificata)")
     ap.add_argument("--leggero", action="store_true", help="solo prove di collegamento: modello leggero, pochi secondi")
@@ -287,49 +381,47 @@ def main():
         raise SystemExit("Sul torneo vero si gira solo per pubblicare: un giro senza --invia e' un'anteprima vietata.")
     if a.torneo != "prova" and a.leggero:
         raise SystemExit("Sul torneo vero mai il modello leggero: i Flash Lite perdono punti.")
-    id_torneo, slug = TORNEI[a.torneo]
+    lista = [(a.torneo, *TORNEI[a.torneo])]
     logging.basicConfig(level=logging.WARNING)
     if a.invia:
         controlla_token()
+    letto = 0
+    if a.torneo == "autunno" and not a.post:  # in gara: anche la stagione nuova, appena apre (scelta A, 15/12)
+        try:
+            trovati, letto = tornei_nuovi(), 1
+        except Exception as e:  # la lettura dei tornei non deve mai fermare il giro, ma deve vedersi (R9, D4)
+            print(f"ERRORE elenco dei tornei non letto: {type(e).__name__}")
+            trovati = []
+        for t in trovati:
+            print(f"TORNEO NUOVO {t[0]}: id {t[1]}, slug {t[2]}")
+        lista += trovati
     file_testi = a.tentativi + ".commenti" if (a.tentativi and a.invia) else None
     testi = leggi_tentativi(file_testi)  # post -> testo dei commenti caduti nei giri prima
-    tutte = MetaculusClient().get_all_open_questions_from_tournament(id_torneo)
-    nel_torneo = [q for q in tutte if slug in (q.tournament_slugs or [])]
-    fuori = len(tutte) - len(nel_torneo)  # prima del filtro --post: conta solo le domande di altri tornei
-    riparati, sospesi = ronda_commenti(nel_torneo, testi) if a.invia else (0, 0)
-    scrivi_tentativi(file_testi, testi)
-    if a.post:
-        nel_torneo = [q for q in nel_torneo if q.id_of_post == a.post]
-    gia_fatte = [q for q in nel_torneo if q.already_forecasted]
     tentativi = leggi_tentativi(a.tentativi)
-    chiave = lambda q: str(q.id_of_question or q.id_of_post)  # per domanda: un post a gruppi ne ha piu' d'una
-    saltate = [q for q in nel_torneo if not q.already_forecasted
-               and tentativi.get(chiave(q), 0) >= MAX_TENTATIVI]
-    candidate = [q for q in nel_torneo if not q.already_forecasted
-                 and tentativi.get(chiave(q), 0) < MAX_TENTATIVI]
-    domande = candidate[:a.quante]
-    # revisione R2, D3: al secondo tentativo una previsione sola, cosi' una domanda difettosa non brucia la quota
-    riprese = [q for q in domande if tentativi.get(chiave(q), 0) >= 1]
-    prime = [q for q in domande if tentativi.get(chiave(q), 0) == 0]
-    conti = (f"torneo={a.torneo} aperte={len(tutte)} fuori={fuori} gia_fatte={len(gia_fatte)} "
-             f"saltate={len(saltate)} rimandate={len(candidate) - len(domande)}")
-    for q in saltate:  # gia' contate nel RIEPILOGO (saltate=): niente riga ERRORE a ogni giro
-        print(f"saltata post {q.id_of_post} (domanda {chiave(q)}): gia' {tentativi[chiave(q)]} tentativi in questo lavoro")
-    for q in domande:
-        print(f"domanda {q.id_of_post} ({type(q).__name__}): {q.question_text[:90]}")
-        tentativi[chiave(q)] = tentativi.get(chiave(q), 0) + 1  # contato prima: vale anche se il giro cade
-    scrivi_tentativi(a.tentativi, tentativi)
-    if not domande:
-        print(f"nessuna domanda nuova nel torneo {a.torneo}")
-        print(f"RIEPILOGO {conti} nuove=0 riuscite=0 errori=0 senza_notizie=0 riparati={riparati} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} sospesi={sospesi}")
-        return
+    # Fase 1, per torneo e senza AI. R9, D3: se si rompe un torneo nuovo, l'autunno va avanti e il guasto si conta.
+    piani, rotti, visti = [], 0, set()
+    for k, (nome, id_torneo, slug) in enumerate(lista):
+        try:
+            piani.append(prepara_torneo(nome, id_torneo, slug, a, testi, file_testi, tentativi, visti))
+        except Exception as e:
+            if len(lista) == 1:  # un torneo solo: come prima, un errore rompe il giro
+                raise
+            # R10-3: con piu' tornei anche un errore dell'autunno si conta e la stagione nuova va avanti
+            rotti += 1
+            print(f"ERRORE torneo {nome}: {type(e).__name__}")
 
+    # Fase 2: un solo ciclo asyncio per tutti i tornei (D9): un secondo asyncio.run nello stesso processo puo' trovare
+    # client legati al primo ciclo, gia' chiuso. I tornei vanno uno alla volta, come prima.
     async def prevedi_tutte():
-        gruppi = [(qs, crea_bot(a.invia, n, a.leggero)) for qs, n in ((prime, a.previsioni), (riprese, 1)) if qs]
-        esiti = await asyncio.gather(*[b.forecast_questions(qs, return_exceptions=True) for qs, b in gruppi])
-        return [(q, r) for (qs, _), rs in zip(gruppi, esiti) for q, r in zip(qs, rs)]
+        coppie = []
+        for _, prime, riprese in piani:
+            gruppi = [(qs, crea_bot(a.invia, n, a.leggero)) for qs, n in ((prime, a.previsioni), (riprese, 1)) if qs]
+            esiti = await asyncio.gather(*[b.forecast_questions(qs, return_exceptions=True) for qs, b in gruppi])
+            coppie += [(q, r) for (qs, _), rs in zip(gruppi, esiti) for q, r in zip(qs, rs)]
+        return coppie
 
-    coppie = asyncio.run(prevedi_tutte())
+    coppie = asyncio.run(prevedi_tutte()) if any(p or r for _, p, r in piani) else []
+    # Fase 3: conteggi
     testi.update(COMMENTI_SOSPESI)  # li ripubblica la ronda del giro dopo
     scrivi_tentativi(file_testi, testi)
     errori = 0
@@ -342,13 +434,23 @@ def main():
             print("  dettaglio:", str(r)[:300])
         else:
             print(f"post {r.question.id_of_post}: previsione {str(r.prediction)[:160]}")
-    print(f"pubblicato nel torneo {a.torneo}" if a.invia else "NON pubblicato (manca --invia)")
-    # riga letta dal motore su GitHub (prometeo_motore.yaml): una domanda persa vale 0, quindi tutto si conta
-    print(f"RIEPILOGO {conti} nuove={len(domande)} riuscite={len(domande) - errori} errori={errori} "
-          f"senza_notizie={CONTATORI['senza_notizie']} riparati={riparati} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} sospesi={sospesi + len(COMMENTI_SOSPESI)}")
+    if coppie:
+        print(f"pubblicato nei tornei {'+'.join(n for n, _, _ in lista)}" if a.invia else "NON pubblicato (manca --invia)")
+    tot = {}
+    for conti, _, _ in piani:
+        for c, v in conti.items():
+            tot[c] = tot.get(c, 0) + v
+    g = lambda c: tot.get(c, 0)
+    # riga letta dal motore su GitHub (prometeo_motore.yaml): una domanda persa vale 0, quindi tutto si conta.
+    # Con piu' tornei e' una riga sola, con le somme: il motore legge solo l'ultima.
+    print(f"RIEPILOGO torneo={'+'.join(n for n, _, _ in lista)} aperte={g('aperte')} fuori={g('fuori')} "
+          f"gia_fatte={g('gia_fatte')} saltate={g('saltate')} rimandate={g('rimandate')} nuove={g('nuove')} "
+          f"riuscite={g('nuove') - errori} errori={errori} senza_notizie={CONTATORI['senza_notizie']} "
+          f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} "
+          f"tornei_nuovi={len(lista) - 1} tornei_rotti={rotti} elenco_letto={letto} "
+          f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)}")
     if errori:
         raise SystemExit(2)
-
 
 if __name__ == "__main__":
     main()
