@@ -66,14 +66,17 @@ URL = re.compile(r"https?://[^\s)\]>\"'<]+")
 # Polymarket e Kalshi sono oscurati in Italia (blocco dei Monopoli): le loro pagine il bot non le legge, nemmeno dai
 # server esteri di GitHub (15/12).
 OSCURATI = ("polymarket.com", "kalshi.com")
+# Yahoo, CBOE e FRED: le loro condizioni d'uso non permettono questo uso dei dati senza un consenso scritto (lette il 15 e
+# il 16/12). Il bot non legge le loro pagine, nemmeno quando sono citate nella domanda.
+SENZA_CONSENSO = ("yahoo.com", "cboe.com", "stlouisfed.org")
 
 
 def oscurato(u):
     try:
         host = (urllib.parse.urlsplit(u).hostname or "").lower().rstrip(".")
-    except ValueError:  # indirizzo malformato: non e' uno dei due siti
+    except ValueError:  # indirizzo malformato: non e' uno di questi siti
         return False
-    return any(host == d or host.endswith("." + d) for d in OSCURATI)
+    return any(host == d or host.endswith("." + d) for d in OSCURATI + SENZA_CONSENSO)
 SALTA = ("script", "style", "noscript", "svg", "head", "nav", "header", "footer", "aside", "form")
 PRINCIPALE = ("main", "article")
 
@@ -134,9 +137,21 @@ class _Testo(html.parser.HTMLParser):
                 self.principale.append(d.strip())
 
 
+class _Rinvii(urllib.request.HTTPRedirectHandler):
+    """Un link abbreviato puo' rimandare a un sito che il bot non legge: ci si ferma prima di contattarlo (16/12)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if oscurato(newurl):
+            raise urllib.error.HTTPError(newurl, code, "sito che il bot non legge", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_APRI = urllib.request.build_opener(urllib.request.HTTPSHandler(context=CTX), _Rinvii())
+
+
 def testo_pagina(url, max_byte=1_500_000):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "identity"})
-    with urllib.request.urlopen(req, context=CTX, timeout=15) as r:
+    with _APRI.open(req, timeout=15) as r:
         tipo = (r.headers.get("Content-Type") or "").lower()
         if not any(t in tipo for t in ("text/html", "text/plain", "json", "csv", "xml")):
             return None  # PDF, immagini e altro: per ora si saltano

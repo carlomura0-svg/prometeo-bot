@@ -1,7 +1,7 @@
 """Prometeo, il bot di previsione per Metaculus (09/12/2026).
 
 - Le domande che una ricetta statistica riconosce (prometeo/serie/ricette.py) ricevono la previsione statistica, senza
-  AI e senza ricerca. Il commento privato obbligatorio spiega il calcolo.
+  AI e senza ricerca. Il commento privato obbligatorio spiega il calcolo. Dal 16/12 l'elenco delle ricette e' vuoto.
 - Tutte le altre passano dal bot di esempio di Metaculus (FallTemplateBot2026, commit 59fd2fa). Dal 10/12 sera:
   - la ricerca sono i titoli di Google News;
   - il cervello e' un modello via API con catena di riserva (cervello_api.py).

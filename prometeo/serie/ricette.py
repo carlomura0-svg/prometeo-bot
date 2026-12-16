@@ -86,7 +86,10 @@ def spread_future(titolo, rmin, rmax, oggi: date):
     return gr, cdf, nota
 
 
-RICETTE = (vix_massimo, spread_future)
+# Spente il 16/12/2026. Le condizioni d'uso di CBOE e di Yahoo non permettono questo uso dei loro dati senza un consenso
+# scritto. Finche' non c'e' una fonte permessa, anche queste domande le fa il modello. Per riaccendere una ricetta serve
+# prima una fonte che lo permetta: vix_massimo usa dati.cboe_vix, spread_future usa dati.yahoo.
+RICETTE = ()
 
 
 def prevedi(titolo, rmin, rmax, oggi: date):

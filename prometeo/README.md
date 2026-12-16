@@ -3,10 +3,10 @@
 A forecasting bot for the Metaculus AI benchmark tournaments, built on top of the official template in this repository
 (`main.py`, `FallTemplateBot2026`).
 
-- **Statistical branch** (`serie/`): numeric questions about price series that a written recipe recognizes (for example
-  VIX or futures spreads) get a purely statistical forecast from public data (Yahoo Finance, FRED, CBOE), with no LLM
-  and no research.
-- **All other questions** go through the template's prompts, with:
+- **Statistical branch** (`serie/`): switched off since 16 December 2026. It used to answer two kinds of numeric
+  questions (the highest VIX in a period, and futures return spreads) with a purely statistical forecast. The terms of
+  its data sources (CBOE and Yahoo Finance) do not allow this use without written permission.
+- **All questions** now go through the template's prompts, with:
   - research: recent Google News headlines for the question, plus the text of the pages linked in the question
     (often the resolution source), read in parallel with a 30-second cap (`bot/notizie.py`);
   - model: an API model with a fallback chain of strong models only (`bot/cervello_api.py`, `bot/gemini_api.py`);
@@ -50,6 +50,11 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     2027: after 31 January 2027 it stops at the first round that read the tournament list and found no open season.
     After such a stop the backup timer still starts a job every 2 hours, which makes one round and turns red again
     until a season opens. Forecasting code unchanged.
+  - 16 December 2026: statistical branch switched off (`RICETTE` in `serie/ricette.py` is empty). The terms of CBOE and
+    Yahoo Finance do not allow automated use of their data without written permission. Questions on the VIX and on
+    futures return spreads are now forecast by the model, like all the others. For the same reason, linked pages on
+    yahoo.com, cboe.com and stlouisfed.org (FRED) are no longer read (`oscurato` in `bot/notizie.py`). Nothing else
+    changed.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
