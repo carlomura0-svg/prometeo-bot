@@ -34,7 +34,8 @@ if TEMPLATE is None:
     raise SystemExit("Non trovo main.py del bot di esempio: fermo.")
 sys.path[:0] = [TEMPLATE, os.path.join(QUI, "..", "serie"), QUI]
 
-from forecasting_tools import MetaculusClient, NumericQuestion, ReasonedPrediction  # noqa: E402
+from forecasting_tools import MetaculusClient, NumericDistribution, NumericQuestion  # noqa: E402
+from forecasting_tools import Percentile, ReasonedPrediction  # noqa: E402
 from main import FallTemplateBot2026  # noqa: E402
 import main as modello_esempio  # noqa: E402  (lo stesso modulo: serve per sostituirne la lettura)
 
@@ -42,6 +43,7 @@ import formato  # noqa: E402
 import ricette  # noqa: E402
 import notizie  # noqa: E402
 import ampiezze  # noqa: E402
+import code_numeriche  # noqa: E402
 from cervello_api import FORTE, LEGGERO, CervelloApi  # noqa: E402
 import lettura  # noqa: E402
 
@@ -54,7 +56,8 @@ TORNEI = {
 }
 MAX_TENTATIVI = 2  # per domanda, dentro un lavoro del motore: una domanda che fallisce non consuma tutta la quota
 ID_BOT = 315602  # Prometeo
-CONTATORI = {"senza_notizie": 0, "scala": 0}  # finiscono nel RIEPILOGO: cio' che manca deve vedersi
+# finiscono nel RIEPILOGO: cio' che manca deve vedersi
+CONTATORI = {"senza_notizie": 0, "scala": 0, "code": 0, "code_rotte": 0}
 COMMENTI_SOSPESI = {}  # post -> testo dei commenti obbligatori caduti dopo la previsione: li ripubblica la ronda
 TESTO_RISERVA = ("Forecast made by Prometeo, an autonomous forecasting bot. The full reasoning for this forecast could "
                  "not be posted because of an API error.")
@@ -109,6 +112,27 @@ def controlla_scala(previsione, domanda):
         CONTATORI["scala"] += 1
         raise ValueError("unita' o scala fuori dai limiti della domanda: corsa scartata")
     return previsione
+
+
+def con_code_proprie(previsione, domanda):
+    """Confronto 9 (17/12): fuori dai percentili 10 e 90 la probabilita' segue la larghezza data dal modello, invece
+    della regola fissa della libreria (5% oltre ogni bordo aperto, il resto uniforme). Nel dubbio resta com'era."""
+    punti = sorted(previsione.prediction_value.declared_percentiles, key=lambda p: p.percentile)
+    if tuple(round(p.percentile, 4) for p in punti) != code_numeriche.ATTESI:
+        return previsione
+    try:
+        coppie = code_numeriche.con_code([p.value for p in punti], domanda.lower_bound, domanda.upper_bound,
+                                         domanda.open_lower_bound, domanda.open_upper_bound, domanda.zero_point)
+        if len(coppie) == len(punti):  # scala logaritmica, valori uguali o gia' oltre i bordi: niente da aggiungere
+            return previsione
+        nuova = NumericDistribution.from_question([Percentile(percentile=p, value=v) for p, v in coppie], domanda)
+        nuova.get_cdf()  # se la libreria la rifiuta si deve vedere qui, non alla pubblicazione
+    except Exception as e:
+        CONTATORI["code_rotte"] += 1
+        logger.warning(f"code proprie non usate su {domanda.page_url}: {type(e).__name__}")
+        return previsione
+    CONTATORI["code"] += 1
+    return ReasonedPrediction(prediction_value=nuova, reasoning=previsione.reasoning)
 
 
 def _api_metaculus(percorso):
@@ -242,7 +266,8 @@ class Prometeo(FallTemplateBot2026):
         _domanda.set(question)
         st = self._statistica(question)
         if st is None:
-            return controlla_scala(await super()._run_forecast_on_numeric(question, research), question)
+            previsione = controlla_scala(await super()._run_forecast_on_numeric(question, research), question)
+            return con_code_proprie(previsione, question)
         griglia, cdf, nota = st
         try:
             dist = formato.a_metaculus(griglia, cdf, question.lower_bound, question.upper_bound,
@@ -456,7 +481,8 @@ def main():
           f"riuscite={g('nuove') - errori} errori={errori} senza_notizie={CONTATORI['senza_notizie']} "
           f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} "
           f"tornei_nuovi={len(lista) - 1} tornei_rotti={rotti} elenco_letto={letto} "
-          f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)}")
+          f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
+          f"code_rotte={CONTATORI['code_rotte']}")
     if errori:
         raise SystemExit(2)
 

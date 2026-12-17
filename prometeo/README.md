@@ -70,6 +70,13 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     and Nasdaq-100 futures against S&P 500 futures; Nvidia against Apple and Microsoft). For these the research text now
     ends with the typical size of that difference (`bot/ampiezze.py`): fixed numbers, computed once, offline, from
     daily prices exported from a MetaTrader 5 terminal up to May 2026. The model still makes the forecast.
+  - 17 December 2026: tails of numeric and discrete forecasts (`bot/code_numeriche.py`). The model gives six
+    percentiles, from 10 to 90. With an open bound the template library then always puts 5% of the probability beyond
+    the bound and spreads the rest evenly up to it. Now the tails follow the width given by the model: a Student
+    distribution with 3 degrees of freedom through the median and the 10th or 90th percentile, 1.5 times wider beyond
+    it, with at least 1% beyond each open bound. Nothing changes between the 10th and the 90th percentile. Chosen by
+    simulation, then checked offline on about 5,900 past dates of official U.S. series (Treasury yields, Brent, retail
+    gasoline and diesel). Log-scaled questions keep the library's tails.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
