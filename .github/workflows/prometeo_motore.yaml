@@ -90,8 +90,11 @@ jobs:
             LETTO=$(echo "$RIGA" | grep -oE " elenco_letto=[0-9]+" | cut -d= -f2 || true)
             GUASTO=""
             FERMA=0
-            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
-            if [ -z "$RIGA" ]; then GUASTO="giro rotto, nessun riepilogo"; ROTTI=$((ROTTI+1))
+            if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; echo "::error title=Motore fermo::token non valido"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
+            if [ -z "$RIGA" ]; then
+              # solo il tipo dell'ultimo errore (per esempio ReadTimeout), mai il messaggio
+              TIPO=$(grep -oE "^[A-Za-z0-9_.]*(Error|Exception|Timeout)" giro.txt | tail -1 || true)
+              GUASTO="giro rotto, nessun riepilogo${TIPO:+ ($TIPO)}"; ROTTI=$((ROTTI+1))
             else
               ROTTI=0
               if [ "${SALTATE:-0}" -gt 0 ]; then GUASTO="domanda persa dopo 2 tentativi"
@@ -103,12 +106,13 @@ jobs:
               # fermo della catena: dopo il 31/01/2027, elenco dei tornei letto e nessuna stagione per bot aperta
               if [ "$(date -u +%Y%m%d)" -gt 20270131 ] && [ "${LETTO:-0}" -eq 1 ] && [ "${NUOVI:-0}" -eq 0 ]; then FERMA=1; GUASTO="${GUASTO:+$GUASTO; }dopo il 31/01/2027 nessuna stagione per bot aperta: catena fermata"; fi
             fi
-            [ -z "$GUASTO" ] || GRAVI=$((GRAVI+1))
+            # nota pubblica col tipo di guasto: si legge anche senza accesso ai registri (17/12/2026)
+            [ -z "$GUASTO" ] || { GRAVI=$((GRAVI+1)); echo "::warning title=Guasto al giro $GIRI::$(date -u +%H:%M) UTC, $GUASTO"; }
             echo "giro $GIRI $(date -u +%H:%M) codice $CODICE: ${R:-nessun riepilogo} ${GUASTO:+GUASTO: $GUASTO}"
             echo "| $(date -u +%H:%M) | codice $CODICE ${R:-nessun riepilogo} | ${GUASTO:--} |" >> "$GITHUB_STEP_SUMMARY"
             # il giro del fermo resta scritto nel riassunto prima di uscire (R10-7)
             if [ "$FERMA" -eq 1 ]; then echo "GUASTO: $GUASTO"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
-            if [ "$ROTTI" -ge 4 ]; then echo "4 giri rotti di fila: rosso subito"; exit 1; fi
+            if [ "$ROTTI" -ge 4 ]; then echo "::error title=Motore rotto::4 giri rotti di fila, rosso subito"; exit 1; fi
             [ $(( $(date +%s) + 1200 )) -lt "$FINE" ] || break
             sleep 1200
           done
@@ -152,7 +156,7 @@ jobs:
             echo "tentativo $TENTATIVO: risposta $RISPOSTA"
             sleep 60
           done
-          echo "GUASTO: catena interrotta, il lavoro successivo non e' partito"; exit 1
+          echo "::error title=Catena interrotta::il lavoro successivo non e' partito"; exit 1
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

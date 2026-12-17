@@ -63,6 +63,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     instead of 2,500: on several official pages the latest value came after the old cut. On 1,107 past questions the
     rule matched 61 titles and no wrong series. The prompts, the models and the way forecasts are combined are the
     same.
+  - 17 December 2026: when a round fails, the workflow also writes the type of the failure as a public annotation. No
+    change to the forecasts.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
