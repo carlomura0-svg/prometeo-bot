@@ -41,6 +41,7 @@ import main as modello_esempio  # noqa: E402  (lo stesso modulo: serve per sosti
 import formato  # noqa: E402
 import ricette  # noqa: E402
 import notizie  # noqa: E402
+import ampiezze  # noqa: E402
 from cervello_api import FORTE, LEGGERO, CervelloApi  # noqa: E402
 import lettura  # noqa: E402
 
@@ -216,6 +217,13 @@ class Prometeo(FallTemplateBot2026):
         if pagine:
             testo += ("\n\nText extracted now from pages linked in the question (often the resolution source; it may be "
                       "partial or outdated):\n" + pagine)
+        try:  # ampiezze tipiche per le cinque domande ricorrenti sulle differenze di rendimento (17/12)
+            ampiezza = ampiezze.blocco(question.question_text)
+        except Exception as e:
+            logger.warning(f"ampiezze non aggiunte per {question.page_url}: {e}")
+            ampiezza = ""
+        if ampiezza:
+            testo += "\n\n" + ampiezza
         return testo
 
     async def _run_forecast_on_binary(self, question, research):

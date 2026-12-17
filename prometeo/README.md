@@ -10,7 +10,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - research: recent Google News headlines for the question, plus the text of the pages linked in the question
     (often the resolution source) and, when the title names one of a few recurring U.S. series, the official page of
     that series (Federal Reserve, EIA, BLS, Census Bureau, NOAA), read in parallel with a 30-second cap
-    (`bot/notizie.py`);
+    (`bot/notizie.py`); for five recurring questions on two-week return differences, also a small fixed table of typical
+    sizes (`bot/ampiezze.py`);
   - model: an API model with a fallback chain of strong models only (`bot/cervello_api.py`, `bot/gemini_api.py`);
     if none answers, the question is skipped, because an unanswered question scores 0 while weak
     models score below the field average;
@@ -65,6 +66,10 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     same.
   - 17 December 2026: when a round fails, the workflow also writes the type of the failure as a public annotation. No
     change to the forecasts.
+  - 17 December 2026: five recurring questions ask by how much one two-week return will exceed another (gold, crude oil
+    and Nasdaq-100 futures against S&P 500 futures; Nvidia against Apple and Microsoft). For these the research text now
+    ends with the typical size of that difference (`bot/ampiezze.py`): fixed numbers, computed once, offline, from
+    daily prices exported from a MetaTrader 5 terminal up to May 2026. The model still makes the forecast.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

@@ -8,6 +8,7 @@ name: Prometeo - motore (tornei per bot)
 #   lo permette: i workflow_dispatch lanciati col GITHUB_TOKEN creano sempre un lavoro nuovo.
 # - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
 #   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
+#   Cosi' un codice nuovo entra gia' dal lavoro dopo: la corsa in attesa, col codice vecchio, viene sostituita (17/12/2026).
 # - Il lavoro successivo lo lancia un secondo lavoro ("successivo"), che parte anche se il motore muore prima della fine.
 # - Per fermare il motore: disattivare il workflow (Actions, "Disable workflow"), poi annullare il lavoro in attesa e
 #   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
