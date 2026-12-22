@@ -1,0 +1,60 @@
+name: Prometeo - pagine pubbliche raggiungibili
+
+# Prova a parte, non tocca la gara (22/12/2026): certe pagine rispondono da un computer di casa e non dai server di GitHub,
+# o il contrario. Chiede ogni pagina una volta sola e scrive solo sito, codice di risposta e lunghezza, mai il contenuto.
+# Un rifiuto (403, 429) si annota e basta: non si riprova e non si aggira.
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/prometeo_fonti.yaml"]
+
+permissions: {}
+
+jobs:
+  fonti:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Una richiesta per pagina
+        run: |
+          cat > prova.py <<'FINE'
+          import time, urllib.error, urllib.request
+          DEL_BOT, NUOVE = "Mozilla/5.0", "prometeo-bot/1.0"
+          PAGINE = [  # (chi si presenta, indirizzo): prima quelle che il bot usa gia'
+              (DEL_BOT, "https://www.eia.gov/petroleum/gasdiesel/"),
+              (DEL_BOT, "https://www.eia.gov/dnav/pet/hist/RBRTED.htm"),
+              (DEL_BOT, "https://www.federalreserve.gov/releases/h15/"),
+              (DEL_BOT, "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000"),
+              (DEL_BOT, "https://www.census.gov/construction/nrc/current/index.html"),
+              (DEL_BOT, "https://gml.noaa.gov/ccgg/trends/"),
+              (NUOVE, "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date"),
+              (NUOVE, "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest"),
+              (NUOVE, "https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/latest-release"),
+              (NUOVE, "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"),
+              (NUOVE, "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bpresidential_document_type%5D%5B%5D=executive_order&order=newest&per_page=5"),
+              (NUOVE, "https://waterservices.usgs.gov/nwis/iv/?format=json&sites=10010000&parameterCd=62614"),
+              (NUOVE, "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/KAUB/W/currentmeasurement.json"),
+              (NUOVE, "https://api.weather.gov/gridpoints/LOX/150,48/forecast"),
+              (NUOVE, "https://www.nhc.noaa.gov/data/tcr/index.php?season=2026&basin=atl"),
+              (NUOVE, "https://data.cdc.gov/resource/ua7e-t2fy.json?%24limit=2"),
+              (NUOVE, "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"),
+              (NUOVE, "https://datasets-server.huggingface.co/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=text&split=latest&offset=0&length=5"),
+              (NUOVE, "https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=3&mode=list"),
+              (NUOVE, "https://en.wikipedia.org/w/api.php?action=query&meta=siteinfo&siprop=statistics&format=json"),
+              (NUOVE, "https://www.supremecourt.gov/opinions/slipopinion/26"),
+          ]
+          esiti = []
+          for chi, u in PAGINE:
+              t = time.time()
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": chi}), timeout=20) as r:
+                      esito = f"{r.status} {len(r.read(1500000))}"
+              except urllib.error.HTTPError as e:
+                  esito = str(e.code)
+              except Exception as e:
+                  esito = type(e).__name__
+              esiti.append(f"{u.split('/')[2]} {esito} {time.time() - t:.1f}s")
+              time.sleep(1)
+          print("::notice title=Pagine dai server di GitHub::" + " | ".join(esiti))
+          FINE
+          python3 prova.py
