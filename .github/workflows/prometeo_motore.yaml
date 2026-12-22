@@ -14,9 +14,9 @@ name: Prometeo - motore (tornei per bot)
 #   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
 # - Nei progetti pubblici GitHub spegne i timer dopo 60 giorni senza attivita' nel repo: serve un commit ogni mese.
 # - 3 previsioni forti per domanda, unite con la mediana (decisione dell'11/12); al secondo tentativo una sola.
-# - Un errore su una domanda si riprova al giro dopo, al massimo 2 volte per lavoro (tentativi.json).
+# - Un errore su una domanda si riprova, sempre piu' distanziato: al massimo 4 volte per lavoro (tentativi.json, 22/12/2026).
 # - Rosso solo per i guasti veri (revisione R2 del 14/12): giro senza riepilogo (4 di fila: rosso subito), domanda
-#   saltata dopo 2 tentativi, domande fuori torneo, commento obbligatorio mancante, torneo nuovo rotto (R9, 15/12).
+#   saltata dopo i tentativi permessi, domande fuori torneo, commento obbligatorio mancante, torneo nuovo rotto (R9, 15/12).
 # - Stagione nuova automatica (scelta A del 15/12/2026): la catena resta viva finche' c'e' una stagione per bot aperta;
 #   dopo il 31/01/2027 si ferma, rossa, al primo giro che ha letto l'elenco dei tornei senza trovarne una. Dopo il
 #   fermo il timer di riserva lancia ancora un lavoro ogni 2 ore: un giro, poi di nuovo rosso, finche' non apre una
@@ -98,7 +98,7 @@ jobs:
               GUASTO="giro rotto, nessun riepilogo${TIPO:+ ($TIPO)}"; ROTTI=$((ROTTI+1))
             else
               ROTTI=0
-              if [ "${SALTATE:-0}" -gt 0 ]; then GUASTO="domanda persa dopo 2 tentativi"
+              if [ "${SALTATE:-0}" -gt 0 ]; then GUASTO="domanda persa dopo i tentativi permessi"
               elif [ "${FUORI:-0}" -gt 0 ]; then GUASTO="domande fuori torneo"
               elif [ "${SOSPESI:-0}" -gt 0 ]; then GUASTO="commento obbligatorio mancante"
               elif [ "${TROTTI:-0}" -gt 0 ]; then GUASTO="torneo rotto"

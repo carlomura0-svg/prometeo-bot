@@ -77,6 +77,12 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     it, with at least 1% beyond each open bound. Nothing changes between the 10th and the 90th percentile. Chosen by
     simulation, then checked offline on about 5,900 past dates of official U.S. series (Treasury yields, Brent, retail
     gasoline and diesel). Log-scaled questions keep the library's tails.
+  - 22 December 2026: retries when the free model is overloaded (`esaurita`, `in_attesa` in `bot/prometeo.py`). On 21
+    December one question was lost: both models answered 503, and in two jobs the single good run out of three was thrown
+    away, because the library asks for at least half. Now, when the other runs failed only because no model answered,
+    one good run is enough (`una_sola=` in the log). A question that fails is tried up to 4 times per job instead of 2,
+    at about 0, 20, 60 and 120 minutes, since refusals also use up the daily quota. When the model answers, nothing
+    changes: three runs and their median.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

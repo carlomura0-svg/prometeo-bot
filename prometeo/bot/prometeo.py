@@ -54,10 +54,16 @@ TORNEI = {
     "prova": ("bot-testing-area", "bot-testing-area"),
     "autunno": (33121, "fall-futureeval-2026"),
 }
-MAX_TENTATIVI = 2  # per domanda, dentro un lavoro del motore: una domanda che fallisce non consuma tutta la quota
+# Per domanda, dentro un lavoro del motore. MAX_TENTATIVI conta i giri caduti a meta': una domanda che rompe il giro si
+# ferma subito. MAX_ERRORI conta gli errori puliti, quasi sempre l'AI piena: il 21/12 una domanda e' stata abbandonata
+# dopo 2, con altri 80 minuti di tempo. Dal secondo tentativo si chiede una previsione sola. Anche i rifiuti consumano le
+# richieste del giorno (revisione R13), quindi i tentativi si distanziano: circa a 0, 20, 60 e 120 minuti.
+MAX_TENTATIVI, MAX_ERRORI = 2, 4
+ATTESE = {2: 35 * 60, 3: 55 * 60}  # dopo quanti errori puliti -> secondi da aspettare dall'ultimo tentativo
 ID_BOT = 315602  # Prometeo
 # finiscono nel RIEPILOGO: cio' che manca deve vedersi
-CONTATORI = {"senza_notizie": 0, "scala": 0, "code": 0, "code_rotte": 0}
+CONTATORI = {"senza_notizie": 0, "scala": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
+MODELLO_MUTO = "nessun modello della catena ha risposto"  # l'errore di cervello_api.py
 COMMENTI_SOSPESI = {}  # post -> testo dei commenti obbligatori caduti dopo la previsione: li ripubblica la ronda
 TESTO_RISERVA = ("Forecast made by Prometeo, an autonomous forecasting bot. The full reasoning for this forecast could "
                  "not be posted because of an API error.")
@@ -212,6 +218,17 @@ modello_esempio.structure_output = _lettura_prometeo
 class Prometeo(FallTemplateBot2026):
     _structure_output_validation_samples = 1  # un campione solo: la lettura passa prima dalla regola (lettura.py)
 
+    async def _handle_errors_in__run_individual_question(self, all_predictions, research_errors, all_errors, exception_group):
+        """La libreria butta tutto se riesce meno della meta' delle previsioni. Il 21/12 l'AI era piena: in due giri di fila
+        1 risposta buona su 3 e' stata scartata e la domanda e' andata persa. Se le altre sono cadute solo perche' nessun
+        modello rispondeva, una basta. Le corse scartate per altri motivi (unita', lettura) seguono la regola di prima."""
+        if len(all_predictions) == 1 and all_errors and all(MODELLO_MUTO in str(e) for e in all_errors):
+            CONTATORI["una_sola"] += 1
+            return
+        await super()._handle_errors_in__run_individual_question(
+            all_predictions=all_predictions, research_errors=research_errors, all_errors=all_errors,
+            exception_group=exception_group)
+
     def _statistica(self, question):
         if type(question) is not NumericQuestion or question.zero_point is not None:
             return None  # discrete e scala logaritmica: al ramo AI
@@ -365,6 +382,19 @@ def chiave(q):
     return str(q.id_of_question or q.id_of_post)
 
 
+def esaurita(q, tentativi):
+    """Vero se la domanda non si tenta piu' in questo lavoro."""
+    errori = tentativi.get(chiave(q) + "#errori", 0)
+    return errori >= MAX_ERRORI or tentativi.get(chiave(q), 0) - errori >= MAX_TENTATIVI
+
+
+def in_attesa(q, tentativi, adesso=None):
+    """Vero se la domanda si ritentera', ma non in questo giro."""
+    pausa = ATTESE.get(tentativi.get(chiave(q) + "#errori", 0), 0)
+    passati = (time.time() if adesso is None else adesso) - tentativi.get(chiave(q) + "#quando", 0)
+    return 0 <= passati < pausa  # se l'orologio torna indietro non si aspetta
+
+
 def prepara_torneo(nome, id_torneo, slug, a, testi, file_testi, tentativi, visti):
     """Fase 1 di un torneo, senza AI: lettura, filtri, ronda dei commenti, tentativi. Torna (conti, prime, riprese)."""
     tutte = MetaculusClient().get_all_open_questions_from_tournament(id_torneo)
@@ -378,21 +408,21 @@ def prepara_torneo(nome, id_torneo, slug, a, testi, file_testi, tentativi, visti
     if a.post:
         nel_torneo = [q for q in nel_torneo if q.id_of_post == a.post]
     gia_fatte = [q for q in nel_torneo if q.already_forecasted]
-    saltate = [q for q in nel_torneo if not q.already_forecasted
-               and tentativi.get(chiave(q), 0) >= MAX_TENTATIVI]
-    candidate = [q for q in nel_torneo if not q.already_forecasted
-                 and tentativi.get(chiave(q), 0) < MAX_TENTATIVI]
+    saltate = [q for q in nel_torneo if not q.already_forecasted and esaurita(q, tentativi)]
+    da_fare = [q for q in nel_torneo if not q.already_forecasted and not esaurita(q, tentativi)]
+    candidate = [q for q in da_fare if not in_attesa(q, tentativi)]
     domande = candidate[:a.quante]
     # revisione R2, D3: al secondo tentativo una previsione sola, cosi' una domanda difettosa non brucia la quota
     riprese = [q for q in domande if tentativi.get(chiave(q), 0) >= 1]
     prime = [q for q in domande if tentativi.get(chiave(q), 0) == 0]
     conti = {"aperte": len(tutte), "fuori": fuori, "gia_fatte": len(gia_fatte), "saltate": len(saltate),
-             "rimandate": len(candidate) - len(domande), "nuove": len(domande), "riparati": riparati, "sospesi": sospesi}
+             "rimandate": len(da_fare) - len(domande), "nuove": len(domande), "riparati": riparati, "sospesi": sospesi}
     for q in saltate:  # gia' contate nel RIEPILOGO (saltate=): niente riga ERRORE a ogni giro
         print(f"saltata post {q.id_of_post} (domanda {chiave(q)}): gia' {tentativi[chiave(q)]} tentativi in questo lavoro")
     for q in domande:
         print(f"domanda {q.id_of_post} ({type(q).__name__}): {q.question_text[:90]}")
         tentativi[chiave(q)] = tentativi.get(chiave(q), 0) + 1  # contato prima: vale anche se il giro cade
+        tentativi[chiave(q) + "#quando"] = int(time.time())
     scrivi_tentativi(a.tentativi, tentativi)
     if not domande:
         print(f"nessuna domanda nuova nel torneo {nome}")
@@ -408,7 +438,7 @@ def main():
                     "la quota gratuita dei modelli forti non e' verificata)")
     ap.add_argument("--leggero", action="store_true", help="solo prove di collegamento: modello leggero, pochi secondi")
     ap.add_argument("--post", type=int, help="solo questa domanda")
-    ap.add_argument("--tentativi", help=f"file dei tentativi per domanda: oltre {MAX_TENTATIVI} la domanda si salta")
+    ap.add_argument("--tentativi", help=f"file dei tentativi per domanda: dopo {MAX_ERRORI} errori puliti o {MAX_TENTATIVI} giri caduti si salta")
     a = ap.parse_args()
     if a.torneo != "prova" and not a.invia:
         raise SystemExit("Sul torneo vero si gira solo per pubblicare: un giro senza --invia e' un'anteprima vietata.")
@@ -461,6 +491,7 @@ def main():
     for q, r in coppie:
         if isinstance(r, BaseException):
             errori += 1
+            tentativi[chiave(q) + "#errori"] = tentativi.get(chiave(q) + "#errori", 0) + 1
             # la riga ERRORE finisce nel registro pubblico del motore: solo il tipo, mai il testo (potrebbe
             # contenere il ragionamento o la previsione su una domanda aperta)
             print(f"ERRORE post {q.id_of_post}: {type(r).__name__}")
@@ -468,6 +499,7 @@ def main():
         else:
             print(f"post {r.question.id_of_post}: previsione {str(r.prediction)[:160]}")
     if coppie:
+        scrivi_tentativi(a.tentativi, tentativi)  # con gli errori puliti di questo giro
         print(f"pubblicato nei tornei {'+'.join(n for n, _, _ in lista)}" if a.invia else "NON pubblicato (manca --invia)")
     tot = {}
     for conti, _, _ in piani:
@@ -482,7 +514,7 @@ def main():
           f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} "
           f"tornei_nuovi={len(lista) - 1} tornei_rotti={rotti} elenco_letto={letto} "
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
-          f"code_rotte={CONTATORI['code_rotte']}")
+          f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']}")
     if errori:
         raise SystemExit(2)
 
