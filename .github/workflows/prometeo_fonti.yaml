@@ -18,7 +18,8 @@ jobs:
       - name: Una richiesta per pagina
         run: |
           cat > prova.py <<'FINE'
-          import time, urllib.error, urllib.request
+          import json, time, urllib.error, urllib.request
+          COSA = "ricerca"  # "pagine" oppure "ricerca": una prova alla volta, per non chiedere due volte le stesse pagine
           CHI = "metaculus-tournament-bot/1.0 (automated forecasting, low volume) python-urllib"  # lo stesso nome del bot (23/12/2026)
           PAGINE = [  # prima le fonti ufficiali del bot, poi siti citati spesso nelle domande
               "https://www.eia.gov/petroleum/gasdiesel/",
@@ -40,7 +41,7 @@ jobs:
               "https://corporate.vanguard.com/",
           ]
           esiti = []
-          for u in PAGINE:
+          for u in PAGINE if COSA == "pagine" else []:
               t = time.time()
               try:
                   with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": CHI}), timeout=20) as r:
@@ -51,6 +52,23 @@ jobs:
                   esito = type(e).__name__
               esiti.append(f"{u.split('/')[2]} {esito} {time.time() - t:.1f}s")
               time.sleep(1)
-          print("::notice title=Pagine dai server di GitHub::" + " | ".join(esiti))
+          # la ricerca del bot (Keenable, 23/12/2026): solo codice, numero di risultati e tempo, mai i risultati
+          for domanda in ["US unemployment rate", "Brent oil price", "earthquake Japan"] if COSA == "ricerca" else []:
+              t = time.time()
+              req = urllib.request.Request("https://api.keenable.ai/v1/search/public", method="POST",
+                                           data=json.dumps({"query": domanda, "max_results": 20, "disable_cards": True}).encode(),
+                                           headers={"Content-Type": "application/json", "Accept": "application/json",
+                                                    "X-Keenable-Title": "metaculus-tournament-bot"})
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      limiti = " ".join(f"{k}={v}" for k, v in r.headers.items() if "ratelimit" in k.lower())
+                      esito = f"{r.status} risultati={len(json.loads(r.read(3000000)).get('results') or [])} {limiti}"
+              except urllib.error.HTTPError as e:
+                  esito = f"{e.code} aspettare={e.headers.get('Retry-After')}"
+              except Exception as e:
+                  esito = type(e).__name__
+              esiti.append(f"ricerca {esito} {time.time() - t:.1f}s")
+              time.sleep(2)
+          print("::notice title=Dai server di GitHub::" + " | ".join(esiti))
           FINE
           python3 prova.py
