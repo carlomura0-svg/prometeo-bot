@@ -7,10 +7,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   questions (the highest VIX in a period, and futures return spreads) with a purely statistical forecast. The terms of
   its data sources (CBOE and Yahoo Finance) do not allow this use without written permission.
 - **All questions** now go through the template's prompts, with:
-  - research: recent Google News headlines for the question, plus the text of the pages linked in the question
-    (often the resolution source) and, when the title names one of a few recurring U.S. series, the official page of
-    that series (Federal Reserve, EIA, BLS, Census Bureau, NOAA), read in parallel with a 30-second cap
-    (`bot/notizie.py`); for five recurring questions on two-week return differences, also a small fixed table of typical
+  - research: the text of the pages linked in the question (often the resolution source) and, when the title names
+    one of a few recurring U.S. series, the official page of that series (Federal Reserve, EIA, BLS, Census Bureau,
+    NOAA), read in parallel with a 30-second cap (`bot/notizie.py`); for five recurring questions on two-week return differences, also a small fixed table of typical
     sizes (`bot/ampiezze.py`);
   - model: an API model with a fallback chain of strong models only (`bot/cervello_api.py`, `bot/gemini_api.py`);
     if none answers, the question is skipped, because an unanswered question scores 0 while weak
@@ -89,6 +88,12 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     visible in 58, up from 50.
     More sites whose terms do not allow this use are skipped: Freddie Mac, CompaniesMarketCap, Steam, Silver Bulletin and
     every page on substack.com.
+  - 23 December 2026: Google News headlines removed. The robots file of news.google.com does not allow automated clients
+    to use its search, and Google's terms refer to that file. Google pages linked in a question are no longer read
+    either, except files on docs.google.com, which its robots file allows. Pages on x.com are skipped. The bot now
+    introduces itself to every site as a bot instead of a browser, so sites that refuse bots are no longer read.
+    The comment on Metaculus now lists what the model read and links to it, without copying it: comments become public
+    after a question closes, and those texts belong to others.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
