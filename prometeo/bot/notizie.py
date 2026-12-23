@@ -354,10 +354,11 @@ ESTRATTI, LETTERE = 8, 600
 # Il bot non copia previsioni altrui: via Metaculus, i mercati, i siti di quote o previsioni e chi ricopia la domanda.
 SITI_FUORI = OSCURATI + SENZA_CONSENSO + ("metaculus.com", "manifold.markets", "predictit.org", "gjopen.com",
                                           "oddschecker.com", "betfair.com", "votehub.com", "pdata.world",
-                                          "yahoofinance.com", "google.com")
+                                          "yahoofinance.com", "google.com", "lines.com", "optimize.com",
+                                          "coinrithm.com", "predxy.com", "dialectica.xyz", "foresy.com")
 _PREVISORI = re.compile(r"(?i)(odds|forecast|predict|betting|sportsbook|bookmaker|polymarket|kalshi|manifold|metaculus|"
                         r"futuur|smarkets|agenticlearning|goodjudgment|gjopen|foresee|walletinvestor|30rates)")
-_PAGINE_QUOTE = re.compile(r"(?i)/(?:predictions?|prediction-markets?|odds)(?:/|$)|/event/kx")
+_PAGINE_QUOTE = re.compile(r"(?i)/(?:predictions?|prediction[-_]?markets?|odds)(?:/|$)|/event/kx")
 _QUOTE = re.compile(r"(?i)\b(?:manifold|polymarket|kalshi|metaculus|predictit|gjopen|good judgment|prediction markets?|(?<!at )odds|"
                     r"bookmakers?|sportsbooks?|bettors?|betting|implied probability|oddsmakers?|play money|"
                     r"markets? (?:will )?resolves?|last price before close)\b"
@@ -365,6 +366,18 @@ _QUOTE = re.compile(r"(?i)\b(?:manifold|polymarket|kalshi|metaculus|predictit|gj
                     # le probabilita' del tempo e del clima (NOAA e simili) sono informazioni, non scommesse
                     r"(?! (?:of|for) (?:an? |the )?(?:rain|snow|showers?|precipitation|thunderstorms?|storms?|above|below|near|"
                     r"el ni|la ni|development|formation|tropical))")
+# Le parole con cui si chiude una domanda di previsione, o i prezzi di un mercato: chi le scrive ricopia un mercato o
+# un'altra gara, anche con un titolo diverso dal nostro (23/12). Le frasi sono strette apposta: la "resolution" delle
+# banche, dell'ONU o di una lite e' una notizia e resta.
+_CHIUSURA = re.compile(r"(?i:\bthis question (?:will )?resolves? (?:to|as|if|on|based|according|positively|negatively|yes|no|n/a)\b"
+                       r"|\bnot affect the resolution\b(?! of)"
+                       r"|\bresolves? (?:to )?[\"'\u201c\u2018]?(?:yes|no|n/a)\b(?! (?:earlier|later|longer|one|more|further))"
+                       r"|\b(?:election|nomination|nominee|championship|winner) market (?:at|gives?|prices?|puts?|shows?)\b"
+                       r"|\b(?:yes|no)\b\W{0,3}\d{1,3}(?:\.\d+)? ?(?:\u00a2|cents?\b)|\bbuy (?:yes|no)\b (?:at|for|@) \W?\d"
+                       r"|\b(?:community|crowd) (?:probability|prediction|forecast)\b\D{0,12}\d{1,3}(?:\.\d+)? ?%)"
+                       # "resolution criteria" conta solo come titolo di un paragrafo che parla di si', no, mercato o domanda
+                       r"|\b[Rr]esolution (?:[Cc]riteria|[Ss]ource)\W{0,4}(?:[:*#]|[A-Z])"
+                       r"(?=[\s\S]{0,160}\b(?:[Rr]esolves?|[Yy]es|YES|NO|[Mm]arket|[Qq]uestion)\b)")
 # Ordini a chi prevede (revisione R15): si aggiungono alle istruzioni nascoste cercate da parla_al_modello.
 _ORDINI = re.compile(r"(?i)\b(?:set|change|adjust|make|update) your (?:forecast|prediction|probability|answer)\b"
                      r"|\b(?:note|message|important|instructions?) (?:to|for) (?:the |all )?forecasters?\b"
@@ -440,7 +453,7 @@ def _riga(x, domanda):
     titolo = _pulito(x.get("title"), 200)
     estratto = _pulito(x.get("snippet"), LETTERE) or _pulito(x.get("description"), LETTERE)
     tutto = titolo + "\n" + estratto
-    if not tutto.strip() or _QUOTE.search(tutto) or _ricopia(titolo, estratto, domanda):
+    if not tutto.strip() or _QUOTE.search(tutto) or _CHIUSURA.search(tutto) or _ricopia(titolo, estratto, domanda):
         return ""
     if parla_al_modello(tutto):
         return ""

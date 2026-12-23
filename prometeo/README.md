@@ -97,7 +97,7 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     after a question closes, and those texts belong to others.
     In place of the headlines the bot now reads up to 8 excerpts from a web search made through Keenable (`cerca_web` in
     `bot/notizie.py`). Metaculus, prediction markets, betting and forecasting sites, results that repeat the question and
-    excerpts that quote odds are left out: the bot does not copy other forecasts. If the search refuses, the bot stops
+    excerpts that quote odds or resolution rules are left out: the bot does not copy other forecasts. If the search refuses, the bot stops
     asking until the next round and forecasts from the linked pages.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
