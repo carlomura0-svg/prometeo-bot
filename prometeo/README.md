@@ -99,6 +99,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     `bot/notizie.py`). Metaculus, prediction markets, betting and forecasting sites, results that repeat the question and
     excerpts that quote odds or resolution rules are left out: the bot does not copy other forecasts. If the search refuses, the bot stops
     asking until the next round and forecasts from the linked pages.
+  - 24 December 2026: numeric questions keep at least 5% beyond each open bound again, as the template does. It had been 1% since
+    17 December 2026, a correction made on too few resolved questions.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

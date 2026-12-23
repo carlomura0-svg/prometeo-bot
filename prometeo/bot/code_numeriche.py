@@ -5,13 +5,13 @@
   percentili del modello.
 - Qui le code seguono quella larghezza: oltre il percentile 90 (o sotto il 10) la coda e' quella di una Student che passa
   per la mediana e per quel percentile, con la scala moltiplicata per W. Il corpo, dal 10 al 90, non cambia.
-- Bordo chiuso: la stessa coda, troncata al bordo. Bordo aperto: oltre il bordo resta almeno l'1% (MINIMO).
+- Bordo chiuso: la stessa coda, troncata al bordo. Bordo aperto: oltre il bordo resta almeno il 5%, come nella libreria (MINIMO).
 - Nel dubbio (scala logaritmica, percentili non crescenti, limiti strani) si torna la lista com'era.
 """
 import math
 
 NU, W = 3, 1.5  # scelti con la simulazione del Confronto 9, prima di guardare gli esiti
-MINIMO = 0.01  # probabilita' che resta almeno oltre un bordo aperto: rete per i casi mai misurati (la libreria: 5%)
+MINIMO = 0.05  # probabilita' che resta almeno oltre un bordo aperto, come nella libreria. Dal 17 al 24/12/2026 era 0,01: cambiata troppo presto
 ATTESI = (0.1, 0.2, 0.4, 0.6, 0.8, 0.9)
 PUNTI = (0.07, 0.05, 0.035, 0.02, 0.01, 0.005, 0.002)  # probabilita' rimaste oltre ciascun punto aggiunto
 
