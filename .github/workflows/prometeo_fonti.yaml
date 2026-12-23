@@ -19,35 +19,31 @@ jobs:
         run: |
           cat > prova.py <<'FINE'
           import time, urllib.error, urllib.request
-          DEL_BOT, NUOVE = "Mozilla/5.0", "prometeo-bot/1.0"
-          PAGINE = [  # (chi si presenta, indirizzo): prima quelle che il bot usa gia'
-              (DEL_BOT, "https://www.eia.gov/petroleum/gasdiesel/"),
-              (DEL_BOT, "https://www.eia.gov/dnav/pet/hist/RBRTED.htm"),
-              (DEL_BOT, "https://www.federalreserve.gov/releases/h15/"),
-              (DEL_BOT, "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000"),
-              (DEL_BOT, "https://www.census.gov/construction/nrc/current/index.html"),
-              (DEL_BOT, "https://gml.noaa.gov/ccgg/trends/"),
-              (NUOVE, "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date"),
-              (NUOVE, "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest"),
-              (NUOVE, "https://www.abs.gov.au/statistics/labour/employment-and-unemployment/labour-force-australia/latest-release"),
-              (NUOVE, "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"),
-              (NUOVE, "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bpresidential_document_type%5D%5B%5D=executive_order&order=newest&per_page=5"),
-              (NUOVE, "https://waterservices.usgs.gov/nwis/iv/?format=json&sites=10010000&parameterCd=62614"),
-              (NUOVE, "https://www.pegelonline.wsv.de/webservices/rest-api/v2/stations/KAUB/W/currentmeasurement.json"),
-              (NUOVE, "https://api.weather.gov/gridpoints/LOX/150,48/forecast"),
-              (NUOVE, "https://www.nhc.noaa.gov/data/tcr/index.php?season=2026&basin=atl"),
-              (NUOVE, "https://data.cdc.gov/resource/ua7e-t2fy.json?%24limit=2"),
-              (NUOVE, "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"),
-              (NUOVE, "https://datasets-server.huggingface.co/rows?dataset=lmarena-ai%2Fleaderboard-dataset&config=text&split=latest&offset=0&length=5"),
-              (NUOVE, "https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=3&mode=list"),
-              (NUOVE, "https://en.wikipedia.org/w/api.php?action=query&meta=siteinfo&siprop=statistics&format=json"),
-              (NUOVE, "https://www.supremecourt.gov/opinions/slipopinion/26"),
+          CHI = "metaculus-tournament-bot/1.0 (automated forecasting, low volume) python-urllib"  # lo stesso nome del bot (23/12/2026)
+          PAGINE = [  # prima le fonti ufficiali del bot, poi siti citati spesso nelle domande
+              "https://www.eia.gov/petroleum/gasdiesel/",
+              "https://www.eia.gov/dnav/pet/hist/RBRTED.htm",
+              "https://www.eia.gov/dnav/pet/hist/RWTCD.htm",
+              "https://www.eia.gov/dnav/pet/pet_stoc_wstk_dcu_nus_w.htm",
+              "https://www.federalreserve.gov/releases/h15/",
+              "https://www.federalreserve.gov/monetarypolicy/openmarket.htm",
+              "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000",
+              "https://www.census.gov/construction/nrc/current/index.html",
+              "https://gml.noaa.gov/ccgg/trends/",
+              "https://en.wikipedia.org/wiki/S%26P_500",
+              "https://www.gov.uk/",
+              "https://www.bbc.co.uk/news",
+              "https://www.tradingview.com/",
+              "https://www.stats.gov.cn/english/",
+              "https://www.latimes.com/",
+              "https://www.cnbc.com/",
+              "https://corporate.vanguard.com/",
           ]
           esiti = []
-          for chi, u in PAGINE:
+          for u in PAGINE:
               t = time.time()
               try:
-                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": chi}), timeout=20) as r:
+                  with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": CHI}), timeout=20) as r:
                       esito = f"{r.status} {len(r.read(1500000))}"
               except urllib.error.HTTPError as e:
                   esito = str(e.code)
