@@ -5,6 +5,7 @@ quel codice resta fermo per non cambiare la misura, e nel repo pubblico ci va so
 """
 import datetime as dt
 import email.utils
+import math
 import ssl
 import time
 import urllib.error
@@ -67,8 +68,10 @@ URL = re.compile(r"https?://[^\s)\]>\"'<]+")
 # server esteri di GitHub (15/12).
 OSCURATI = ("polymarket.com", "kalshi.com")
 # Yahoo, CBOE e FRED: le loro condizioni d'uso non permettono questo uso dei dati senza un consenso scritto (lette il 15 e
-# il 16/12). Il bot non legge le loro pagine, nemmeno quando sono citate nella domanda.
-SENZA_CONSENSO = ("yahoo.com", "cboe.com", "stlouisfed.org")
+# il 16/12). Freddie Mac, CompaniesMarketCap, Steam e Silver Bulletin (Substack): lo stesso (lette il 19/12). Il bot non
+# legge le loro pagine, nemmeno quando sono citate nella domanda.
+SENZA_CONSENSO = ("yahoo.com", "cboe.com", "stlouisfed.org", "freddiemac.com", "companiesmarketcap.com",
+                  "steampowered.com", "natesilver.net", "substack.com")
 
 
 def oscurato(u):
@@ -77,7 +80,9 @@ def oscurato(u):
     except ValueError:  # indirizzo malformato: non e' uno di questi siti
         return False
     return any(host == d or host.endswith("." + d) for d in OSCURATI + SENZA_CONSENSO)
-SALTA = ("script", "style", "noscript", "svg", "head", "nav", "header", "footer", "aside", "form")
+# <form> si legge (22/12): certi siti pubblici, per esempio la Corte Suprema USA, ci chiudono dentro tutta la pagina. Si
+# scartano solo gli elenchi a tendina e i campi da riempire.
+SALTA = ("script", "style", "noscript", "svg", "head", "nav", "header", "footer", "aside", "select", "textarea")
 PRINCIPALE = ("main", "article")
 
 # Istruzioni nascoste (15/12): chi scrive una pagina puo' rivolgersi al modello che la legge ("ignore previous
@@ -119,14 +124,26 @@ class _Testo(html.parser.HTMLParser):
     def __init__(self):
         super().__init__()
         self.parti, self.principale, self._salta, self._dentro = [], [], 0, 0
+        self._sezioni, self._testate = 0, []  # per ogni <header> aperto: vero se si scarta
 
     def handle_starttag(self, tag, attrs):
-        self._salta += tag in SALTA
+        if tag == "header":  # in cima al sito si scarta; dentro una sezione contiene il titolo (22/12)
+            scarta = not (self._dentro or self._sezioni)
+            self._testate.append(scarta)
+            self._salta += scarta
+        else:
+            self._salta += tag in SALTA
         self._dentro += tag in PRINCIPALE
+        self._sezioni += tag == "section"
 
     def handle_endtag(self, tag):
-        if tag in SALTA and self._salta:
+        if tag == "header":
+            if self._testate and self._testate.pop() and self._salta:
+                self._salta -= 1
+        elif tag in SALTA and self._salta:
             self._salta -= 1
+        if tag == "section" and self._sezioni:
+            self._sezioni -= 1
         if tag in PRINCIPALE and self._dentro:
             self._dentro -= 1
 
@@ -135,6 +152,75 @@ class _Testo(html.parser.HTMLParser):
             self.parti.append(d.strip())
             if self._dentro:
                 self.principale.append(d.strip())
+
+
+# Brani vicini alla domanda (22/12): prima si leggevano solo i primi 8.000 caratteri di una pagina, e un dato piu' in basso
+# non arrivava al modello. Adesso di una pagina lunga si tengono l'inizio, la fine (nelle tabelle in ordine di data il
+# valore piu' recente sta in fondo) e i pezzi che parlano della domanda.
+INIZIO, FINE, BRANO = 1500, 1000, 600
+_VUOTE = frozenset("the and for will what which who whom how many much any all are was were has have had its this that these "
+                   "those with from into onto over under than then before after until between during least more most less "
+                   "following according value number percentage average total end new not does did can could would should "
+                   "there their they your you our out per via date question resolve resolves".split())
+
+
+def _parole(testo):
+    """Parole utili, senza plurale: 'yields' e 'yield' contano come la stessa parola."""
+    return {p[:-1] if len(p) > 4 and p.endswith("s") else p
+            for p in re.findall(r"[a-z]{3,}", (testo or "").lower()) if p not in _VUOTE}
+
+
+def _date_recenti(adesso, giorni=14):
+    """Come le pagine scrivono i giorni appena passati (e il mese in corso): il valore di oggi sta li' vicino."""
+    forme = {adesso.strftime(f) for f in ("%B %Y", "%b %Y", "%Y%m")}
+    for n in range(giorni + 1):
+        g = adesso - dt.timedelta(days=n)
+        forme |= {g.strftime("%Y-%m-%d"), g.strftime("%m/%d/%Y"), g.strftime("%Y/%m/%d"), g.strftime("%d.%m.%Y")}
+        for m in (g.strftime("%B"), g.strftime("%b")):
+            forme |= {f"{m} {g.day}, {g.year}", f"{g.day} {m} {g.year}", f"{g.day:02d} {m} {g.year}"}
+    return [f.lower() for f in forme]
+
+
+def brani(testo, domanda, contorno="", massimo=8000, adesso=None):
+    """Una pagina corta resta com'e'. Di una lunga: inizio, fine e brani piu' vicini alla domanda, in ordine di pagina."""
+    if len(testo) <= massimo:
+        return testo
+    adesso = adesso or dt.datetime.now(dt.timezone.utc)
+    coda = testo.find(" ", len(testo) - FINE)
+    coda = len(testo) - FINE if coda < 0 else coda
+    pezzi, i = [], INIZIO
+    while i < coda:  # si taglia a uno spazio, mai in mezzo a un numero
+        j = min(i + BRANO, coda)
+        if j < coda:
+            j = max(testo.rfind(" ", i + BRANO // 2, j), i + BRANO // 2)
+        pezzi.append((i, j))
+        i = j
+    chieste = {p: 1.0 for p in _parole(domanda)}
+    for p in _parole(contorno):
+        chieste.setdefault(p, 0.3)
+    date = _date_recenti(adesso)
+    trovate = []
+    for a, b in pezzi:
+        t = testo[a:b].lower()
+        trovate.append((_parole(t) & chieste.keys(), any(d in t for d in date)))
+    quante = {p: sum(p in f for f, _ in trovate) for p in chieste}
+    peso = {p: chieste[p] * math.log(1 + len(pezzi) / quante[p]) for p in chieste if quante[p]}
+    premio = max(peso.values(), default=1.0)
+    voti = [sum(peso[p] for p in f) + premio * d for f, d in trovate]
+    scelti, resta = [], massimo - INIZIO - (len(testo) - coda) - 7
+    for k in sorted(range(len(pezzi)), key=lambda k: (-voti[k], k)):
+        lungo = pezzi[k][1] - pezzi[k][0] + 7  # il segno del salto
+        if voti[k] <= 0 or lungo > resta:
+            continue
+        scelti.append(k)
+        resta -= lungo
+    if not scelti:  # nessuna parola della domanda dopo l'inizio: come prima, piu' la fine
+        return testo[:massimo - (len(testo) - coda) - 7] + " [...] " + testo[coda:]
+    fuori, fine = [testo[:INIZIO]], INIZIO
+    for a, b in [pezzi[k] for k in sorted(scelti)] + [(coda, len(testo))]:
+        fuori.append(("" if a == fine else " [...] ") + testo[a:b])
+        fine = b
+    return "".join(fuori)
 
 
 class _Rinvii(urllib.request.HTTPRedirectHandler):
@@ -257,7 +343,10 @@ def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=8000, tempo_max=30)
     tenute = []
     for u in indirizzi:
         t = risultati.get(u) or ""
-        t = t[-CODA:] if u in ufficiali and any(c in u for c in IN_CODA) else t[:max_caratteri]
+        if u in ufficiali and any(c in u for c in IN_CODA):
+            t = t[-CODA:]
+        else:
+            t = brani(t, testi[0] if testi else "", " ".join(x or "" for x in testi[2:]), max_caratteri)
         if not t:
             continue
         if parla_al_modello(t):  # pagina che parla al modello: si scarta intera e si conta

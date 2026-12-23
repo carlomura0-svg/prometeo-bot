@@ -257,7 +257,8 @@ class Prometeo(FallTemplateBot2026):
             pagine = ""
         if pagine:
             testo += ("\n\nText extracted now from pages linked in the question (often the resolution source; it may be "
-                      "partial or outdated):\n" + pagine)
+                      "partial or outdated). Excerpts separated by [...] come from different parts of a long page and may "
+                      "have lost their row or column labels: do not use a number whose label is missing.\n" + pagine)
         try:  # ampiezze tipiche per le cinque domande ricorrenti sulle differenze di rendimento (17/12)
             ampiezza = ampiezze.blocco(question.question_text)
         except Exception as e:
