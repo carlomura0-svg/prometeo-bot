@@ -7,9 +7,10 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   questions (the highest VIX in a period, and futures return spreads) with a purely statistical forecast. The terms of
   its data sources (CBOE and Yahoo Finance) do not allow this use without written permission.
 - **All questions** now go through the template's prompts, with:
-  - research: the text of the pages linked in the question (often the resolution source) and, when the title names
-    one of a few recurring U.S. series, the official page of that series (Federal Reserve, EIA, BLS, Census Bureau,
-    NOAA), read in parallel with a 30-second cap (`bot/notizie.py`); for five recurring questions on two-week return differences, also a small fixed table of typical
+  - research: excerpts from a web search on the question (Keenable, one of the providers in the template), plus the
+    text of the pages linked in the question (often the resolution source) and, when the title names one of a few
+    recurring U.S. series, the official page of that series (Federal Reserve, EIA, BLS, Census Bureau, NOAA), read in
+    parallel with a 30-second cap (`bot/notizie.py`); for five recurring questions on two-week return differences, also a small fixed table of typical
     sizes (`bot/ampiezze.py`);
   - model: an API model with a fallback chain of strong models only (`bot/cervello_api.py`, `bot/gemini_api.py`);
     if none answers, the question is skipped, because an unanswered question scores 0 while weak
@@ -94,6 +95,10 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     introduces itself to every site as a bot instead of a browser, so sites that refuse bots are no longer read.
     The comment on Metaculus now lists what the model read and links to it, without copying it: comments become public
     after a question closes, and those texts belong to others.
+    In place of the headlines the bot now reads up to 8 excerpts from a web search made through Keenable (`cerca_web` in
+    `bot/notizie.py`). Metaculus, prediction markets, betting and forecasting sites, results that repeat the question and
+    excerpts that quote odds are left out: the bot does not copy other forecasts. If the search refuses, the bot stops
+    asking until the next round and forecasts from the linked pages.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

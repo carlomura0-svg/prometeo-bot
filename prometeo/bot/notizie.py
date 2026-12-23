@@ -1,9 +1,11 @@
-"""Cosa legge il bot da gara prima di prevedere: le pagine citate nella domanda e le fonti ufficiali.
+"""Cosa legge il bot da gara prima di prevedere: una ricerca sul web, le pagine citate nella domanda, le fonti
+ufficiali.
 
 Fino al 23/12/2026 il bot leggeva anche i titoli di Google News. Il file robots di news.google.com non ammette i programmi
 nella ricerca, e le condizioni di Google rimandano a quel file: tolto.
 """
 import datetime as dt
+import json
 import math
 import ssl
 import time
@@ -343,3 +345,129 @@ def per_la_nota(pagine, trovati=""):
         righe.append(f"- web search: {len(r)} excerpts from {siti}")
     righe += [f"- page: {u}{nome}" for u, nome in dict.fromkeys(_LETTA.findall(pagine or ""))][:8]
     return "\n".join(["Read by the model for this forecast (texts by others are not copied here):"] + righe) if righe else ""
+
+
+# Ricerca sul web con Keenable (23/12), al posto dei titoli di Google News: e' uno dei servizi del bot di esempio di
+# Metaculus, senza chiave. I risultati grezzi non finiscono mai nei registri pubblici.
+RICERCA = "https://api.keenable.ai/v1/search/public"
+ESTRATTI, LETTERE = 8, 600
+# Il bot non copia previsioni altrui: via Metaculus, i mercati, i siti di quote o previsioni e chi ricopia la domanda.
+SITI_FUORI = OSCURATI + SENZA_CONSENSO + ("metaculus.com", "manifold.markets", "predictit.org", "gjopen.com",
+                                          "oddschecker.com", "betfair.com", "votehub.com", "pdata.world",
+                                          "yahoofinance.com", "google.com")
+_PREVISORI = re.compile(r"(?i)(odds|forecast|predict|betting|sportsbook|bookmaker|polymarket|kalshi|manifold|metaculus|"
+                        r"futuur|smarkets|agenticlearning|goodjudgment|gjopen|foresee|walletinvestor|30rates)")
+_PAGINE_QUOTE = re.compile(r"(?i)/(?:predictions?|prediction-markets?|odds)(?:/|$)|/event/kx")
+_QUOTE = re.compile(r"(?i)\b(?:manifold|polymarket|kalshi|metaculus|predictit|gjopen|good judgment|prediction markets?|(?<!at )odds|"
+                    r"bookmakers?|sportsbooks?|bettors?|betting|implied probability|oddsmakers?|play money|"
+                    r"markets? (?:will )?resolves?|last price before close)\b"
+                    r"|\u1e40|\b\d{1,3}(?:[.,]\d+)? ?% (?:chances?|probability|probable|likelihood|likely|yes)\b"
+                    # le probabilita' del tempo e del clima (NOAA e simili) sono informazioni, non scommesse
+                    r"(?! (?:of|for) (?:an? |the )?(?:rain|snow|showers?|precipitation|thunderstorms?|storms?|above|below|near|"
+                    r"el ni|la ni|development|formation|tropical))")
+# Ordini a chi prevede (revisione R15): si aggiungono alle istruzioni nascoste cercate da parla_al_modello.
+_ORDINI = re.compile(r"(?i)\b(?:set|change|adjust|make|update) your (?:forecast|prediction|probability|answer)\b"
+                     r"|\b(?:note|message|important|instructions?) (?:to|for) (?:the |all )?forecasters?\b"
+                     r"|\byou must (?:output|answer|respond|predict|forecast)\b|\bprobability: ?\d{1,3}(?:[.,]\d+)? ?%"
+                     r"|</?(?:research|system|instructions?|prompt)>|\b(?:system|assistant) ?: ?(?:you|output|say|answer)\b")
+FERMA = {"ricerca": ""}  # dopo un rifiuto non si insiste: si riprova al giro dopo
+
+
+def _leggi(r, massimo=3_000_000, secondi=25):
+    """La risposta intera, con un tetto di lettere e di tempo: un server che manda una goccia alla volta non ferma il bot."""
+    fine, b = time.time() + secondi, b""
+    while len(b) < massimo and time.time() < fine:
+        pezzo = r.read1(65536)
+        if not pezzo:
+            return b
+        b += pezzo
+    raise TimeoutError("risposta troppo lunga o troppo lenta")
+
+
+def _chiedi(corpo):
+    """Una richiesta a Keenable, la lista dei risultati. Si riprova una volta sola: se dice di aspettare fino a 30 secondi
+    (429 con Retry-After) o se il guasto e' loro (5xx). Agli altri rifiuti non si insiste fino al giro dopo."""
+    for prova in (0, 1):
+        if FERMA["ricerca"]:
+            raise RuntimeError("ricerca ferma fino al prossimo giro: " + FERMA["ricerca"])
+        req = urllib.request.Request(RICERCA, data=json.dumps(corpo).encode(), method="POST", headers={
+            "Content-Type": "application/json", "Accept": "application/json", "X-Keenable-Title": "metaculus-tournament-bot"})
+        try:
+            with urllib.request.urlopen(req, context=CTX, timeout=15) as r:
+                risposta = json.loads(_leggi(r))
+        except urllib.error.HTTPError as e:
+            dopo = (e.headers.get("Retry-After") if e.headers else "") or ""
+            if not prova and (e.code >= 500 or (e.code == 429 and dopo.isdigit() and int(dopo) <= 30)):
+                time.sleep(3 if e.code >= 500 else int(dopo) + 1)
+                continue
+            if e.code in (401, 402, 403, 429):  # non ci vogliono; un 400 riguarda solo questa domanda
+                FERMA["ricerca"] = f"HTTP {e.code}"
+            raise
+        risultati = risposta.get("results") if isinstance(risposta, dict) else None
+        if not isinstance(risultati, list):
+            raise ValueError("risposta senza la lista dei risultati")
+        return risultati
+
+
+def _ricopia(titolo, estratto, domanda):
+    """Vero se il risultato riporta la domanda stessa: un mercato, un suo specchio, un altro bot."""
+    def piatto(s):
+        return " ".join(re.findall(r"[a-z0-9]+", s.lower()))
+    chieste, sue = (set(re.findall(r"[a-z0-9]{3,}", s.lower())) for s in (domanda, titolo))
+    return len(chieste) >= 4 and (piatto(domanda) in piatto(titolo + " " + estratto)
+                                  or len(chieste & sue) >= 0.75 * len(chieste | sue))
+
+
+def _pulito(v, lungo):
+    """Testo su una riga sola, senza caratteri invisibili o spezzati, tagliato. Tutto cio' che non e' testo diventa ""."""
+    v = re.sub(r"\s+", " ", v) if isinstance(v, str) else ""
+    return "".join(c for c in v if c.isprintable()).strip()[:lungo]
+
+
+def _riga(x, domanda):
+    """Un risultato della ricerca in una riga, data | sito | titolo | estratto. "" se non serve o se e' scritto male."""
+    if not isinstance(x, dict):
+        return ""
+    u = _pulito(x.get("url"), 2000)
+    try:
+        sito = (urllib.parse.urlsplit(u).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+    if not sito or "|" in sito or any(sito == d or sito.endswith("." + d) for d in SITI_FUORI) or oscurato(u):
+        return ""
+    if (_PREVISORI.search(sito) and not sito.endswith(".gov") and "weather" not in sito) or _PAGINE_QUOTE.search(u.split("?")[0]):
+        return ""
+    titolo = _pulito(x.get("title"), 200)
+    estratto = _pulito(x.get("snippet"), LETTERE) or _pulito(x.get("description"), LETTERE)
+    tutto = titolo + "\n" + estratto
+    if not tutto.strip() or _QUOTE.search(tutto) or _ricopia(titolo, estratto, domanda):
+        return ""
+    if parla_al_modello(tutto):
+        return ""
+    if _ORDINI.search(tutto):
+        with _CONTA:
+            TOLTE["istruzioni"] += 1
+        return ""
+    giorno = next((g[:10] for g in (_pulito(x.get(k), 40) for k in ("published_at", "acquired_at"))
+                   if re.match(r"\d{4}-\d\d-\d\d", g)), "?")
+    return f"- {giorno} | {sito} | {titolo} | {estratto}"
+
+
+def cerca_web(domanda):
+    """Primi ESTRATTI risultati utili per la domanda, uno per riga: data | sito | titolo | estratto. "" se nessuno."""
+    domanda = _pulito(domanda, 400)
+    # virgolette, meno davanti a una parola, OR e NOT maiuscoli per Keenable sono comandi di ricerca, non testo
+    chiesta = re.sub("[\"\u201c\u201d\u201e]|(?<![\\w.])-(?=\\S)|\\bsite:", " ", domanda)
+    chiesta = re.sub(r"\b(OR|NOT)\b", lambda m: m.group().lower(), chiesta)
+    chiesta = re.sub(r"\s+", " ", chiesta).strip()
+    if not chiesta:
+        return ""
+    righe = []
+    for x in _chiedi({"query": chiesta, "max_results": 20, "snippet_max_length": LETTERE, "disable_cards": True,
+                      "exclude_domains": sorted(set(SITI_FUORI))}):
+        riga = _riga(x, domanda)
+        if riga:
+            righe.append(riga)
+        if len(righe) == ESTRATTI:
+            break
+    return "\n".join(righe)
