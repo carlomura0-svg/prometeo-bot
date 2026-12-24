@@ -101,6 +101,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     asking until the next round and forecasts from the linked pages.
   - 24 December 2026: numeric questions keep at least 5% beyond each open bound again, as the template does. It had been 1% since
     17 December 2026, a correction made on too few resolved questions.
+  - 25 December 2026: pages linked in the question are read whole up to 24,000 characters (it was 8,000), up to five of them, and the
+    links in the resolution criteria come first. Found on a question about one city: the only table row naming it had been cut.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

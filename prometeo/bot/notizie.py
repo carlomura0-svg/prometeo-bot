@@ -129,6 +129,7 @@ class _Testo(html.parser.HTMLParser):
 # non arrivava al modello. Adesso di una pagina lunga si tengono l'inizio, la fine (nelle tabelle in ordine di data il
 # valore piu' recente sta in fondo) e i pezzi che parlano della domanda.
 INIZIO, FINE, BRANO = 1500, 1000, 600
+MASSIMO_PAGINA, MASSIMO_TUTTE = 24000, 72000  # lettere: una pagina, e tutte le pagine di una domanda (24/12)
 _VUOTE = frozenset("the and for will what which who whom how many much any all are was were has have had its this that these "
                    "those with from into onto over under than then before after until between during least more most less "
                    "following according value number percentage average total end new not does did can could would should "
@@ -178,8 +179,12 @@ def brani(testo, domanda, contorno="", massimo=8000, adesso=None):
     peso = {p: chieste[p] * math.log(1 + len(pezzi) / quante[p]) for p in chieste if quante[p]}
     premio = max(peso.values(), default=1.0)
     voti = [sum(peso[p] for p in f) + premio * d for f, d in trovate]
+    # Una parola del titolo che nella pagina c'e' una o due volte (una citta', un ente) porta quasi sempre al dato: i suoi pezzi
+    # entrano per primi. Il 24/12 la riga di Tampa di una tabella era rimasta fuori, battuta da pezzi pieni di "price" e "year".
+    rare = {p for p in _parole(domanda) if 0 < quante[p] <= 2}
+    prima = {k for k, (f, _) in enumerate(trovate) if f & rare}
     scelti, resta = [], massimo - INIZIO - (len(testo) - coda) - 7
-    for k in sorted(range(len(pezzi)), key=lambda k: (-voti[k], k)):
+    for k in sorted(range(len(pezzi)), key=lambda k: (k not in prima, -voti[k], k)):
         lungo = pezzi[k][1] - pezzi[k][0] + 7  # il segno del salto
         if voti[k] <= 0 or lungo > resta:
             continue
@@ -286,15 +291,16 @@ def fonti_ufficiali(titolo, massimo=2):
             if regola.search(titolo) and (not usa or _USA.search(titolo))][:massimo]
 
 
-def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=8000, tempo_max=30):
+def pagine_della_domanda(*testi, max_pagine=5, tempo_max=30):
     """Testo delle prime pagine citate nei testi della domanda (esclusa Metaculus), lette in parallelo, piu' la pagina
     ufficiale della serie se il titolo (il primo testo) parla di una di quelle in UFFICIALI.
 
-    Al massimo max_caratteri a pagina e tempo_max secondi in tutto: una pagina che non risponde non ferma il bot.
-    Fino al 16/12 il taglio era a 2500: nelle pagine ufficiali il valore di oggi restava spesso fuori.
+    Prima i collegamenti dei criteri e delle note, di solito la fonte che decide, poi quelli del titolo e dello sfondo. Una pagina
+    resta intera fino a MASSIMO_PAGINA lettere, e tutte insieme non passano MASSIMO_TUTTE; tempo_max secondi in tutto: una pagina
+    che non risponde non ferma il bot. Il taglio era a 2.500 fino al 16/12 e a 8.000 fino al 24/12: ogni volta un dato restava fuori.
     """
     indirizzi = []
-    for t in testi:
+    for t in (*testi[2:], *testi[:2]):
         for u in URL.findall(t or ""):
             u = u.rstrip(".,;:#")
             if "metaculus.com" not in u and not oscurato(u) and u not in indirizzi:
@@ -317,12 +323,13 @@ def pagine_della_domanda(*testi, max_pagine=3, max_caratteri=8000, tempo_max=30)
     for f in fili:
         f.join(max(0.0, fine - time.time()))
     tenute = []
+    limite = min(MASSIMO_PAGINA, MASSIMO_TUTTE // max(1, sum(1 for u in indirizzi if risultati.get(u))))
     for u in indirizzi:
         t = risultati.get(u) or ""
         if u in ufficiali and any(c in u for c in IN_CODA):
             t = t[-CODA:]
         else:
-            t = brani(t, testi[0] if testi else "", " ".join(x or "" for x in testi[2:]), max_caratteri)
+            t = brani(t, testi[0] if testi else "", " ".join(x or "" for x in testi[2:]), limite)
         if not t:
             continue
         if parla_al_modello(t):  # pagina che parla al modello: si scarta intera e si conta
