@@ -9,7 +9,7 @@ name: Prometeo - motore (tornei per bot)
 # - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
 #   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
 #   Cosi' un codice nuovo entra gia' dal lavoro dopo: la corsa in attesa, col codice vecchio, viene sostituita (17/12/2026).
-#   Ultimo codice entrato cosi': 26/12/2026, una seconda testa in ombra, solo nella nota.
+#   Ultimo codice entrato cosi': 26/12/2026, se la ricerca non risponde si riprova al giro dopo.
 # - Il lavoro successivo lo lancia un secondo lavoro ("successivo"), che parte anche se il motore muore prima della fine.
 # - Per fermare il motore: disattivare il workflow (Actions, "Disable workflow"), poi annullare il lavoro in attesa e
 #   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
@@ -90,6 +90,7 @@ jobs:
             TROTTI=$(echo "$RIGA" | grep -oE " tornei_rotti=[0-9]+" | cut -d= -f2 || true)
             NUOVI=$(echo "$RIGA" | grep -oE " tornei_nuovi=[0-9]+" | cut -d= -f2 || true)
             LETTO=$(echo "$RIGA" | grep -oE " elenco_letto=[0-9]+" | cut -d= -f2 || true)
+            RICERCA=$(echo "$RIGA" | grep -oE " ricerca_rotta=[0-9]+" | cut -d= -f2 || true)
             GUASTO=""
             FERMA=0
             if grep -q "TOKEN NON VALIDO" giro.txt; then echo "GUASTO: token non valido, rosso subito"; echo "::error title=Motore fermo::token non valido"; echo "fermo=si" >> "$GITHUB_OUTPUT"; exit 1; fi
@@ -110,6 +111,8 @@ jobs:
             fi
             # nota pubblica col tipo di guasto: si legge anche senza accesso ai registri (17/12/2026)
             [ -z "$GUASTO" ] || { GRAVI=$((GRAVI+1)); echo "::warning title=Guasto al giro $GIRI::$(date -u +%H:%M) UTC, $GUASTO"; }
+            # la ricerca ferma non e' un guasto del motore: un avviso, senza far diventare rosso il lavoro (23/12/2026)
+            [ "${RICERCA:-0}" -eq 0 ] || echo "::warning title=Ricerca ferma al giro $GIRI::$(date -u +%H:%M) UTC, la ricerca sul web non ha risposto ($RICERCA volte)"
             echo "giro $GIRI $(date -u +%H:%M) codice $CODICE: ${R:-nessun riepilogo} ${GUASTO:+GUASTO: $GUASTO}"
             echo "| $(date -u +%H:%M) | codice $CODICE ${R:-nessun riepilogo} | ${GUASTO:--} |" >> "$GITHUB_STEP_SUMMARY"
             # il giro del fermo resta scritto nel riassunto prima di uscire (R10-7)

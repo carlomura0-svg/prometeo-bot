@@ -105,6 +105,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     links in the resolution criteria come first. Found on a question about one city: the only table row naming it had been cut.
   - 26 December 2026: a second model answers the same question from the same text (`bot/decisione.py`). Its answer goes only in
     the comment, marked as not used, to learn on resolved questions whether it deserves a weight. Forecasts do not change.
+  - 26 December 2026: when the web search does not answer, the question waits for the next round (20 minutes) instead of being
+    forecast without news, at most twice and only with more than an hour left (`rinviabile` in `bot/prometeo.py`). The engine
+    leaves a public warning.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

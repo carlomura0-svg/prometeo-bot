@@ -34,7 +34,7 @@ OSCURATI = ("polymarket.com", "kalshi.com")
 # il 16/12). Freddie Mac, CompaniesMarketCap, Steam e Silver Bulletin (Substack): lo stesso (lette il 19/12). Il bot non
 # legge le loro pagine, nemmeno quando sono citate nella domanda. Google: vedi in cima (23/12).
 # X (x.com, twitter.com): il suo file robots non ammette i programmi (letto il 23/12).
-SENZA_CONSENSO = ("goo.gl", "g.co", "x.com", "twitter.com", "yahoo.com", "cboe.com", "stlouisfed.org", "freddiemac.com", "companiesmarketcap.com",
+SENZA_CONSENSO = ("goo.gl", "g.co", "forms.gle", "equibles.com", "x.com", "twitter.com", "yahoo.com", "cboe.com", "stlouisfed.org", "freddiemac.com", "companiesmarketcap.com",
                   "steampowered.com", "natesilver.net", "substack.com")
 # Tutti i siti di Google, in ogni paese, tranne i documenti e i fogli di docs.google.com: il suo file robots li ammette
 # (letto il 23/12), e certe domande li citano come fonte.
@@ -362,7 +362,8 @@ ESTRATTI, LETTERE = 8, 600
 SITI_FUORI = OSCURATI + SENZA_CONSENSO + ("metaculus.com", "manifold.markets", "predictit.org", "gjopen.com",
                                           "oddschecker.com", "betfair.com", "votehub.com", "pdata.world",
                                           "yahoofinance.com", "google.com", "lines.com", "optimize.com",
-                                          "coinrithm.com", "predxy.com", "dialectica.xyz", "foresy.com")
+                                          "coinrithm.com", "predxy.com", "dialectica.xyz", "foresy.com", "oddia.app", "octagonai.co",
+                                          "polym.trade", "patron.is", "prophetx.live", "aheadofprint.com")
 _PREVISORI = re.compile(r"(?i)(odds|forecast|predict|betting|sportsbook|bookmaker|polymarket|kalshi|manifold|metaculus|"
                         r"futuur|smarkets|agenticlearning|goodjudgment|gjopen|foresee|walletinvestor|30rates)")
 _PAGINE_QUOTE = re.compile(r"(?i)/(?:predictions?|prediction[-_]?markets?|odds)(?:/|$)|/event/kx")

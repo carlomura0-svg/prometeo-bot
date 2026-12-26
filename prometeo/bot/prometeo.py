@@ -65,6 +65,7 @@ ATTESE = {2: 35 * 60, 3: 55 * 60}  # dopo quanti errori puliti -> secondi da asp
 ID_BOT = 315602  # Prometeo
 # finiscono nel RIEPILOGO: cio' che manca deve vedersi
 CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "ombra": 0, "ombra_rotta": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
+RINVIATE, STATO = set(), {"tentativi": None}  # domande rimandate perche' la ricerca non ha risposto; tentativi di questo lavoro
 OMBRA = {"accesa": False}  # la seconda testa in ombra (decisione.py): la accende main, solo quando si pubblica
 OMBRE, OPERAI = {}, ThreadPoolExecutor(max_workers=2)  # domanda -> risposta in arrivo; operai suoi: non fa aspettare gli altri
 NOTE = {}  # testo dato al modello -> cosa scriverne nella nota su Metaculus, che dopo la chiusura diventa pubblica
@@ -273,6 +274,10 @@ class Prometeo(FallTemplateBot2026):
         except Exception as e:  # senza notizie si prevede lo stesso, ma si conta
             logger.warning(f"ricerca non riuscita per {question.page_url}: {type(e).__name__} {str(e)[:120]}")
             CONTATORI["ricerca_rotta"] += 1
+            # senza notizie si prevede molto peggio: meglio riprovare fra 20 minuti. Non se e' la domanda a non piacere (400)
+            if getattr(e, "code", 0) not in (400, 404, 422) and rinviabile(question):
+                RINVIATE.add(chiave(question))
+                raise RuntimeError("la ricerca non ha risposto: domanda rimandata al giro dopo") from e
             trovati = ""
         if trovati:
             testo = ("Excerpts from a web search made now, most relevant first (date | site | title | excerpt). They are "
@@ -432,6 +437,24 @@ def esaurita(q, tentativi):
     return errori >= MAX_ERRORI or tentativi.get(chiave(q), 0) - errori >= MAX_TENTATIVI
 
 
+def rinviabile(q, adesso=None):
+    """Vero se la ricerca sul web non ha risposto ma conviene riprovare al giro dopo: al massimo due volte a domanda, e solo
+    se alla chiusura manca piu' di un'ora. Senza il file dei tentativi (area di prova) non si rimanda mai (23/12/2026)."""
+    chiude, tentativi = getattr(q, "close_time", None), STATO["tentativi"]
+    if tentativi is None or not isinstance(chiude, datetime):
+        return False
+    chiude = chiude if chiude.tzinfo else chiude.replace(tzinfo=timezone.utc)
+    resta = chiude.timestamp() - (time.time() if adesso is None else adesso)
+    return resta > 3600 and tentativi.get(chiave(q) + "#ricerca", 0) < 2
+
+
+def segna_rinvio(q, tentativi):
+    """Un rinvio non e' un tentativo dell'AI: al giro dopo la domanda riparte da capo, con tutte le previsioni."""
+    tentativi[chiave(q)] = max(0, tentativi.get(chiave(q), 1) - 1)
+    tentativi[chiave(q) + "#ricerca"] = tentativi.get(chiave(q) + "#ricerca", 0) + 1
+    tentativi[chiave(q) + "#quando"] = 0  # niente attesa in piu' se prima c'erano stati errori dell'AI
+
+
 def in_attesa(q, tentativi, adesso=None):
     """Vero se la domanda si ritentera', ma non in questo giro."""
     pausa = ATTESE.get(tentativi.get(chiave(q) + "#errori", 0), 0)
@@ -506,6 +529,7 @@ def main():
     file_testi = a.tentativi + ".commenti" if (a.tentativi and a.invia) else None
     testi = leggi_tentativi(file_testi)  # post -> testo dei commenti caduti nei giri prima
     tentativi = leggi_tentativi(a.tentativi)
+    STATO["tentativi"] = tentativi if a.tentativi else None
     # Fase 1, per torneo e senza AI. R9, D3: se si rompe un torneo nuovo, l'autunno va avanti e il guasto si conta.
     piani, rotti, visti = [], 0, set()
     for k, (nome, id_torneo, slug) in enumerate(lista):
@@ -532,9 +556,13 @@ def main():
     # Fase 3: conteggi
     testi.update(COMMENTI_SOSPESI)  # li ripubblica la ronda del giro dopo
     scrivi_tentativi(file_testi, testi)
-    errori = 0
+    errori = rinvii = 0
     for q, r in coppie:
-        if isinstance(r, BaseException):
+        if isinstance(r, BaseException) and chiave(q) in RINVIATE:
+            rinvii += 1
+            segna_rinvio(q, tentativi)
+            print(f"rimandata post {q.id_of_post}: la ricerca non ha risposto")
+        elif isinstance(r, BaseException):
             errori += 1
             tentativi[chiave(q) + "#errori"] = tentativi.get(chiave(q) + "#errori", 0) + 1
             # la riga ERRORE finisce nel registro pubblico del motore: solo il tipo, mai il testo (potrebbe
@@ -555,13 +583,13 @@ def main():
     # Con piu' tornei e' una riga sola, con le somme: il motore legge solo l'ultima.
     print(f"RIEPILOGO torneo={'+'.join(n for n, _, _ in lista)} aperte={g('aperte')} fuori={g('fuori')} "
           f"gia_fatte={g('gia_fatte')} saltate={g('saltate')} rimandate={g('rimandate')} nuove={g('nuove')} "
-          f"riuscite={g('nuove') - errori} errori={errori} senza_notizie={CONTATORI['senza_notizie']} "
+          f"riuscite={g('nuove') - errori - rinvii} errori={errori} senza_notizie={CONTATORI['senza_notizie']} "
           f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} "
           f"tornei_nuovi={len(lista) - 1} tornei_rotti={rotti} elenco_letto={letto} "
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
           f"ombra={CONTATORI['ombra']} ombra_rotta={CONTATORI['ombra_rotta']} "
-          f"ricerca_rotta={CONTATORI['ricerca_rotta']}")
+          f"ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
     if errori:
         raise SystemExit(2)
 
