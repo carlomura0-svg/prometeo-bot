@@ -108,6 +108,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 26 December 2026: when the web search does not answer, the question waits for the next round (20 minutes) instead of being
     forecast without news, at most twice and only with more than an hour left (`rinviabile` in `bot/prometeo.py`). The engine
     leaves a public warning.
+  - 26 December 2026: a real tournament now runs only on GitHub's runners, which keep the attempt log; any other computer
+    can use the test area only. The engine leaves a warning when it sees a bot tournament it does not recognise. The old
+    downloaders for Yahoo Finance, CBOE and FRED, switched off since 16 December, are removed (`serie/dati.py`).
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

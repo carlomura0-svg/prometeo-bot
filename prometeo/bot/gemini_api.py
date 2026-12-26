@@ -42,7 +42,7 @@ class QuotaGiornalieraFinita(RuntimeError):
 
 def _chiave():
     k = os.environ.get("GEMINI_API_KEY", "").strip()  # sul motore di GitHub la chiave arriva dai segreti
-    return k or open(os.path.expanduser("~/.kairos_gemini_token"), encoding="utf-8").read().strip()
+    return k or open(os.path.expanduser("~/.gemini_token"), encoding="utf-8").read().strip()
 
 
 def _registra(etichetta, modello, versione, entrata, uscita, secondi, esito):

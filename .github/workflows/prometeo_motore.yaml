@@ -9,7 +9,7 @@ name: Prometeo - motore (tornei per bot)
 # - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
 #   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
 #   Cosi' un codice nuovo entra gia' dal lavoro dopo: la corsa in attesa, col codice vecchio, viene sostituita (17/12/2026).
-#   Ultimo codice entrato cosi': 26/12/2026, se la ricerca non risponde si riprova al giro dopo.
+#   Ultimo codice entrato cosi': 26/12/2026, in gara solo dai server di GitHub, avviso sui tornei mai visti.
 # - Il lavoro successivo lo lancia un secondo lavoro ("successivo"), che parte anche se il motore muore prima della fine.
 # - Per fermare il motore: disattivare il workflow (Actions, "Disable workflow"), poi annullare il lavoro in attesa e
 #   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
@@ -90,6 +90,7 @@ jobs:
             TROTTI=$(echo "$RIGA" | grep -oE " tornei_rotti=[0-9]+" | cut -d= -f2 || true)
             NUOVI=$(echo "$RIGA" | grep -oE " tornei_nuovi=[0-9]+" | cut -d= -f2 || true)
             LETTO=$(echo "$RIGA" | grep -oE " elenco_letto=[0-9]+" | cut -d= -f2 || true)
+            IGNOTI=$(echo "$RIGA" | grep -oE " tornei_ignoti=[0-9]+" | cut -d= -f2 || true)
             RICERCA=$(echo "$RIGA" | grep -oE " ricerca_rotta=[0-9]+" | cut -d= -f2 || true)
             GUASTO=""
             FERMA=0
@@ -113,6 +114,8 @@ jobs:
             [ -z "$GUASTO" ] || { GRAVI=$((GRAVI+1)); echo "::warning title=Guasto al giro $GIRI::$(date -u +%H:%M) UTC, $GUASTO"; }
             # la ricerca ferma non e' un guasto del motore: un avviso, senza far diventare rosso il lavoro (23/12/2026)
             [ "${RICERCA:-0}" -eq 0 ] || echo "::warning title=Ricerca ferma al giro $GIRI::$(date -u +%H:%M) UTC, la ricerca sul web non ha risposto ($RICERCA volte)"
+            # un torneo per bot che il motore non riconosce: potrebbe essere la stagione nuova con un altro nome (23/12/2026)
+            [ "${IGNOTI:-0}" -le "${DETTI:-0}" ] || { DETTI=$IGNOTI; echo "::warning title=Torneo per bot mai visto::$(date -u +%H:%M) UTC, tornei per bot aperti che il motore non riconosce: $IGNOTI"; }
             echo "giro $GIRI $(date -u +%H:%M) codice $CODICE: ${R:-nessun riepilogo} ${GUASTO:+GUASTO: $GUASTO}"
             echo "| $(date -u +%H:%M) | codice $CODICE ${R:-nessun riepilogo} | ${GUASTO:--} |" >> "$GITHUB_STEP_SUMMARY"
             # il giro del fermo resta scritto nel riassunto prima di uscire (R10-7)

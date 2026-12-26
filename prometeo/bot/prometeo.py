@@ -426,6 +426,23 @@ def tornei_nuovi(adesso=None, elenco=None):
     return trovati
 
 
+def tornei_ignoti(elenco, adesso=None):
+    """Quanti tornei per bot aperti, cominciati dal 24/12/2026, il motore non riconosce. Se la stagione nuova avesse un nome
+    o un tipo diverso da quello atteso resterebbe fermo senza dirlo a nessuno: cosi' lascia un avviso (23/12/2026)."""
+    adesso, noti = adesso or datetime.now(timezone.utc), {x for v in TORNEI.values() for x in v}
+    noti |= {t[1] for t in tornei_nuovi(adesso, elenco)}
+    quanti = 0
+    for t in elenco:
+        inizio, fine = _data(t.get("start_date")), _data(t.get("close_date"))
+        per_bot = t.get("bot_leaderboard_status") == "bots_only" or "futureeval" in (t.get("name") or "").lower()
+        if inizio is None and t.get("bot_leaderboard_status") != "bots_only":
+            continue  # "FutureEval News" non ha date e non e' un torneo
+        quanti += bool(per_bot and t.get("id") not in noti and (fine is None or fine > adesso)
+                       and (inizio or adesso) >= _data("2026-12-24T00:00:00Z")
+                       and not tornei_nuovi(max(adesso, inizio or adesso), [t]))  # il giorno dell'inizio lo riconoscerebbe?
+    return quanti
+
+
 def chiave(q):
     """Una domanda, non un post: un post a gruppi ne ha piu' d'una."""
     return str(q.id_of_question or q.id_of_post)
@@ -496,6 +513,12 @@ def prepara_torneo(nome, id_torneo, slug, a, testi, file_testi, tentativi, visti
     return conti, prime, riprese
 
 
+def fuori_posto(torneo, ambiente):
+    """Vero se si sta per lavorare su un torneo vero da un computer che non e' un server di GitHub: li' i registri dei
+    tentativi non ci sono e una domanda potrebbe ricevere due previsioni. Basta una sola traccia di GitHub per passare."""
+    return torneo != "prova" and not any(ambiente.get(k) for k in ("GITHUB_ACTIONS", "GITHUB_RUN_ID", "CI"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--torneo", choices=sorted(TORNEI), default="prova", help="dove lavorare (predefinito: prova)")
@@ -507,6 +530,8 @@ def main():
     ap.add_argument("--post", type=int, help="solo questa domanda")
     ap.add_argument("--tentativi", help=f"file dei tentativi per domanda: dopo {MAX_ERRORI} errori puliti o {MAX_TENTATIVI} giri caduti si salta")
     a = ap.parse_args()
+    if fuori_posto(a.torneo, os.environ):
+        raise SystemExit("Sul torneo vero si gira solo dai server di GitHub, mai da un altro computer.")
     if a.torneo != "prova" and not a.invia:
         raise SystemExit("Sul torneo vero si gira solo per pubblicare: un giro senza --invia e' un'anteprima vietata.")
     if a.torneo != "prova" and a.leggero:
@@ -516,13 +541,18 @@ def main():
     if a.invia:
         controlla_token()
     OMBRA["accesa"] = bool(a.invia)
-    letto = 0
+    letto = ignoti = 0
     if a.torneo == "autunno" and not a.post:  # in gara: anche la stagione nuova, appena apre (scelta A, 15/12)
         try:
-            trovati, letto = tornei_nuovi(), 1
+            elenco = elenco_tornei()
+            trovati, letto = tornei_nuovi(elenco=elenco), 1
         except Exception as e:  # la lettura dei tornei non deve mai fermare il giro, ma deve vedersi (R9, D4)
             print(f"ERRORE elenco dei tornei non letto: {type(e).__name__}")
             trovati = []
+        try:  # e' solo un avviso: se si rompe non deve toccare i tornei appena letti
+            ignoti = tornei_ignoti(elenco) if letto else 0
+        except Exception as e:
+            print(f"ERRORE avviso sui tornei mai visti: {type(e).__name__}")
         for t in trovati:
             print(f"TORNEO NUOVO {t[0]}: id {t[1]}, slug {t[2]}")
         lista += trovati
@@ -589,7 +619,7 @@ def main():
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
           f"ombra={CONTATORI['ombra']} ombra_rotta={CONTATORI['ombra_rotta']} "
-          f"ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
+          f"tornei_ignoti={ignoti} ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
     if errori:
         raise SystemExit(2)
 
