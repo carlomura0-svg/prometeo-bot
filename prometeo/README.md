@@ -45,7 +45,7 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 16 December 2026: new-season detection (`tornei_nuovi` in `bot/prometeo.py`). In tournament mode the engine also
     works on a seasonal bot tournament that has just opened: only a bots-only tournament (`type` "tournament",
     `bot_leaderboard_status` "bots_only") with an exact season name ("Spring 2027 FutureEval Bot Tournament" or
-    "... FutureEval"), from 2027 on, already started and not closed. MiniBench and every other tournament stay out.
+    "... FutureEval"), from 2027 on, already started and not closed. Other tournaments stay out, except those listed in `GARE`.
     Each round prepares every tournament first, then makes all forecasts in a single asyncio run. A question listed
     in two tournaments is forecast once. The summary line adds up all tournaments and reports `tornei_nuovi=`,
     `tornei_rotti=` and `elenco_letto=`. With more than one tournament, a tournament that fails counts as a fault and
@@ -113,6 +113,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     downloaders for Yahoo Finance, CBOE and FRED, switched off since 16 December, are removed (`serie/dati.py`).
   - 26 December 2026: seasons are also looked up by name, because a new one can exist before the site lists it. The
     bot enters the next season early, on its practice question only, to find problems before the season starts.
+  - 26 December 2026: more free tournaments, each only between fixed dates (`GARE` in `bot/prometeo.py`): the MiniBench
+    editions listed there and the Market Pulse Challenge of the first quarter of 2027. In Market Pulse only the forecast
+    standing at the close counts, so the bot forecasts in the last 40 hours.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
