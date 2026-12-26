@@ -19,7 +19,7 @@ from titolo import cosa
 logger = logging.getLogger(__name__)
 RICERCHE, A_RICERCA, RISULTATI, FRESCHI = 4, 4, 30, 10  # ricerche; estratti tenuti per ognuna; risultati chiesti; giorni di "LAST DAYS"
 MODO = "coppia"
-SOLA_LEGGE_TUTTO = False  # chi risponde con una testa sola (MiniBench) legge i due giornali insieme invece delle sole frasi (regola 77 del protocollo)
+SOLA_LEGGE_TUTTO = True  # chi risponde con una testa sola (MiniBench) legge i due giornali insieme invece delle sole frasi: provato il 26/12 (regola 77 del protocollo)
 SUI_NUMERI = False  # sulle domande col numero il guadagno non e' ancora provato (regola 54 del protocollo): per ora solo le altre
 TETTO, PASSO = 450, .25  # ricerche in piu' al massimo in un giro, e secondi fra l'una e l'altra: il sito ne ammette 1.000 l'ora e 10 al secondo in tutto (misurato il 26/12), e quella col titolo viene prima
 CONTO, FERMO = {"ricerche": 0}, {"piano": ""}  # quante ne abbiamo fatte in questo giro; il "no" preso da una ricerca in piu'
