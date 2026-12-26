@@ -44,6 +44,8 @@ import ricette  # noqa: E402
 import notizie  # noqa: E402
 import ampiezze  # noqa: E402
 import code_numeriche  # noqa: E402
+import decisione  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from cervello_api import FORTE, LEGGERO, CervelloApi  # noqa: E402
 import lettura  # noqa: E402
 
@@ -62,12 +64,30 @@ MAX_TENTATIVI, MAX_ERRORI = 2, 4
 ATTESE = {2: 35 * 60, 3: 55 * 60}  # dopo quanti errori puliti -> secondi da aspettare dall'ultimo tentativo
 ID_BOT = 315602  # Prometeo
 # finiscono nel RIEPILOGO: cio' che manca deve vedersi
-CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
+CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "ombra": 0, "ombra_rotta": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
+OMBRA = {"accesa": False}  # la seconda testa in ombra (decisione.py): la accende main, solo quando si pubblica
+OMBRE, OPERAI = {}, ThreadPoolExecutor(max_workers=2)  # domanda -> risposta in arrivo; operai suoi: non fa aspettare gli altri
 NOTE = {}  # testo dato al modello -> cosa scriverne nella nota su Metaculus, che dopo la chiusura diventa pubblica
 MODELLO_MUTO = "nessun modello della catena ha risposto"  # l'errore di cervello_api.py
 COMMENTI_SOSPESI = {}  # post -> testo dei commenti obbligatori caduti dopo la previsione: li ripubblica la ronda
 TESTO_RISERVA = ("Forecast made by Prometeo, an autonomous forecasting bot. The full reasoning for this forecast could "
                  "not be posted because of an API error.")
+
+
+def riga_ombra(q):
+    """La risposta della seconda testa per la nota di questa domanda, o niente. A questo punto l'AI ha gia' ragionato per minuti:
+    se la risposta non c'e' ancora si lascia perdere. Non deve mai toccare la previsione."""
+    futuro = OMBRE.pop(chiave(q), None)
+    if futuro is None:
+        return ""
+    try:
+        riga = futuro.result(timeout=0)
+    except Exception as e:
+        CONTATORI["ombra_rotta"] += 1
+        logger.warning(f"ombra non riuscita: {type(e).__name__}")
+        return ""
+    CONTATORI["ombra"] += bool(riga)
+    return "\n\n" + riga if riga else ""
 
 
 def da_pubblicare(ricerca):
@@ -280,11 +300,14 @@ class Prometeo(FallTemplateBot2026):
             testo += "\n\n" + ampiezza
         letto = notizie.per_la_nota(pagine, trovati) or "No news could be retrieved for this question."
         NOTE[testo] = letto + ("\n\n" + ampiezza if ampiezza else "")
+        if OMBRA["accesa"]:  # la seconda testa risponde mentre l'AI ragiona; mai nel testo per il modello (24/12)
+            OMBRE[chiave(question)] = OPERAI.submit(decisione.in_ombra, question, testo, date.today().isoformat())
         return testo
 
     def _create_unified_explanation(self, question, research_prediction_collections, *args, **kwargs):
         """La nota su Metaculus: ragionamento e previsione come prima, della ricerca solo l'elenco di cosa e' stato letto."""
-        pulite = [c.model_copy(update={"research_report": da_pubblicare(c.research_report)})
+        ombra = riga_ombra(question)
+        pulite = [c.model_copy(update={"research_report": da_pubblicare(c.research_report) + ombra})
                   for c in research_prediction_collections]
         return super()._create_unified_explanation(question, pulite, *args, **kwargs)
 
@@ -469,6 +492,7 @@ def main():
     logging.basicConfig(level=logging.WARNING)
     if a.invia:
         controlla_token()
+    OMBRA["accesa"] = bool(a.invia)
     letto = 0
     if a.torneo == "autunno" and not a.post:  # in gara: anche la stagione nuova, appena apre (scelta A, 15/12)
         try:
@@ -536,9 +560,13 @@ def main():
           f"tornei_nuovi={len(lista) - 1} tornei_rotti={rotti} elenco_letto={letto} "
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
+          f"ombra={CONTATORI['ombra']} ombra_rotta={CONTATORI['ombra_rotta']} "
           f"ricerca_rotta={CONTATORI['ricerca_rotta']}")
     if errori:
         raise SystemExit(2)
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:  # le risposte in ombra ancora in coda non si aspettano (24/12)
+        OPERAI.shutdown(wait=False, cancel_futures=True)

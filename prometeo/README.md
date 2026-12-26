@@ -103,6 +103,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     17 December 2026, a correction made on too few resolved questions.
   - 25 December 2026: pages linked in the question are read whole up to 24,000 characters (it was 8,000), up to five of them, and the
     links in the resolution criteria come first. Found on a question about one city: the only table row naming it had been cut.
+  - 26 December 2026: a second model answers the same question from the same text (`bot/decisione.py`). Its answer goes only in
+    the comment, marked as not used, to learn on resolved questions whether it deserves a weight. Forecasts do not change.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
