@@ -116,6 +116,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 26 December 2026: more free tournaments, each only between fixed dates (`GARE` in `bot/prometeo.py`): the MiniBench
     editions listed there and the Market Pulse Challenge of the first quarter of 2027. In Market Pulse only the forecast
     standing at the close counts, so the bot forecasts in the last 40 hours.
+  - 26 December 2026: on yes/no questions, two different newspapers for the three runs. Five fixed searches (last days, latest news, rules,
+    calendar, obstacles) for the first and third run, up to four searches written by a light model before reading any news
+    for the second (`bot/piano.py`). At most 450 extra searches per round, four per second.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
