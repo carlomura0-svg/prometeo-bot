@@ -111,6 +111,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 26 December 2026: a real tournament now runs only on GitHub's runners, which keep the attempt log; any other computer
     can use the test area only. The engine leaves a warning when it sees a bot tournament it does not recognise. The old
     downloaders for Yahoo Finance, CBOE and FRED, switched off since 16 December, are removed (`serie/dati.py`).
+  - 26 December 2026: seasons are also looked up by name, because a new one can exist before the site lists it. The
+    bot enters the next season early, on its practice question only, to find problems before the season starts.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

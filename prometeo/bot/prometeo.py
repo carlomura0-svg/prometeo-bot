@@ -380,6 +380,10 @@ def scrivi_tentativi(percorso, dati):
 # e il RIEPILOGO lo dice (elenco_letto=0).
 STAGIONE = re.compile(r"^(Spring|Summer|Fall|Winter) (20\d\d) FutureEval(?: Bot Tournament)?$")
 
+# Le stagioni si chiedono anche per nome: quelle che il sito tiene fuori dall'elenco pubblico ("unlisted") li' non si
+# vedono. Il 24/12/2026 la primavera 2027 era cosi'. Nome nell'indirizzo -> da quando si chiede.
+PER_NOME = {"spring-futureeval-2027": "2026-12-24T00:00:00Z", "summer-futureeval-2027": "2027-04-15T00:00:00Z"}
+
 
 def _data(testo):
     """Data dell'API in UTC; None se manca o non si legge."""
@@ -407,8 +411,31 @@ def elenco_tornei():
     return elenco
 
 
-def tornei_nuovi(adesso=None, elenco=None):
-    """Tornei di stagione per bot aperti adesso e non ancora in TORNEI: [(nome, id, slug)]."""
+def stagioni_per_nome(elenco, adesso=None):
+    """Le stagioni che l'elenco non mostra, chieste una per una. Restituisce (tornei, tutto_letto): un 404 vuol dire che non
+    c'e' ancora; ogni altro errore vuol dire che questo giro non sa se c'e', e il motore deve saperlo."""
+    import urllib.error
+    adesso, visti = adesso or datetime.now(timezone.utc), {t.get("slug") for t in elenco}
+    trovate, letto = [], True
+    for slug, dal in PER_NOME.items():
+        if slug in visti or adesso < _data(dal):
+            continue
+        try:
+            t = _api_metaculus(f"projects/tournaments/{slug}/")
+        except Exception as e:
+            codice = e.code if isinstance(e, urllib.error.HTTPError) else ""
+            if codice != 404:
+                print(f"ERRORE stagione chiesta per nome: {type(e).__name__} {codice}".rstrip())
+                letto = False
+            continue
+        if isinstance(t, dict) and t.get("slug") == slug:
+            trovate.append(t)
+    return trovate, letto
+
+
+def tornei_nuovi(adesso=None, elenco=None, prima=()):
+    """Tornei di stagione per bot aperti adesso e non ancora in TORNEI: [(nome, id, slug)]. Quelli in `prima` entrano anche
+    prima della data d'inizio, per la domanda di prova che Metaculus apre settimane prima (24/12/2026)."""
     adesso = adesso or datetime.now(timezone.utc)
     elenco = elenco_tornei() if elenco is None else elenco
     noti = {x for v in TORNEI.values() for x in v}
@@ -420,7 +447,8 @@ def tornei_nuovi(adesso=None, elenco=None):
                 or not t.get("id") or t.get("id") in noti or not t.get("slug") or t.get("slug") in noti):
             continue
         inizio, fine = _data(t.get("start_date")), _data(t.get("close_date"))
-        if inizio is None or inizio > adesso or (fine is not None and fine <= adesso):
+        presto = inizio is not None and inizio > adesso and t.get("slug") not in prima
+        if inizio is None or presto or (fine is not None and fine <= adesso):
             continue
         trovati.append((m.group(1).lower() + m.group(2), t.get("id"), t.get("slug")))
     return trovati
@@ -542,10 +570,13 @@ def main():
         controlla_token()
     OMBRA["accesa"] = bool(a.invia)
     letto = ignoti = 0
+    per_nome = []
     if a.torneo == "autunno" and not a.post:  # in gara: anche la stagione nuova, appena apre (scelta A, 15/12)
         try:
             elenco = elenco_tornei()
-            trovati, letto = tornei_nuovi(elenco=elenco), 1
+            per_nome, tutto = stagioni_per_nome(elenco)
+            elenco += per_nome
+            trovati, letto = tornei_nuovi(elenco=elenco, prima=PER_NOME), int(tutto)
         except Exception as e:  # la lettura dei tornei non deve mai fermare il giro, ma deve vedersi (R9, D4)
             print(f"ERRORE elenco dei tornei non letto: {type(e).__name__}")
             trovati = []
@@ -619,7 +650,7 @@ def main():
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
           f"ombra={CONTATORI['ombra']} ombra_rotta={CONTATORI['ombra_rotta']} "
-          f"tornei_ignoti={ignoti} ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
+          f"per_nome={len(per_nome)} tornei_ignoti={ignoti} ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
     if errori:
         raise SystemExit(2)
 
