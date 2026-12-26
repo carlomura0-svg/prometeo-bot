@@ -120,6 +120,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     calendar, obstacles) for the first and third run, up to four searches written by a light model before reading any news
     for the second (`bot/piano.py`). At most 450 extra searches per round, four per second. Where a question gets a single run
     (MiniBench), that run reads both newspapers together.
+  - 26 December 2026: numeric forecasts follow a smooth monotone curve through the model's percentiles
+    instead of straight segments (`bot/code_numeriche.py`).
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

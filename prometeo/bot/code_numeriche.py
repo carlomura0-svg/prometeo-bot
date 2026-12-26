@@ -7,6 +7,9 @@
   per la mediana e per quel percentile, con la scala moltiplicata per W. Il corpo, dal 10 al 90, non cambia.
 - Bordo chiuso: la stessa coda, troncata al bordo. Bordo aperto: oltre il bordo resta almeno il 5%, come nella libreria (MINIMO).
 - Nel dubbio (scala logaritmica, percentili non crescenti, limiti strani) si torna la lista com'era.
+- liscia (24/12/2026, Confronto 46): la libreria unisce i punti con segmenti dritti, cosi' la densita' e' piatta fra un percentile e l'altro e fa
+  un gradino a ogni percentile. Qui si aggiungono punti presi da una curva liscia che passa per gli stessi percentili. Su 276 risposte
+  a domande con esito noto rende circa 2 punti a domanda.
 """
 import math
 
@@ -72,3 +75,32 @@ def con_code(valori, basso, alto, aperto_sotto, aperto_sopra, zero=None, nu=None
     if valori[5] < alto:
         sopra = [(1 - p, valori[5] + d) for d, p in _coda(alto - valori[5], aperto_sopra, valori[5] - mediana, nu, w)]
     return sotto + base + sopra
+
+
+def liscia(punti, in_mezzo=5):
+    """punti: [(percentile, valore)] crescenti in tutti e due. Gli stessi punti, piu' quelli in mezzo di una cubica monotona (Fritsch e Carlson)
+    che ci passa: mai decrescente, mai fuori dai due punti vicini. Con meno di 3 punti o valori uguali torna la lista com'era."""
+    y, x = [float(p) for p, _ in punti], [float(v) for _, v in punti]
+    n = len(x)
+    if n < 3 or any(b <= a for a, b in zip(x, x[1:])) or any(b <= a for a, b in zip(y, y[1:])):
+        return punti
+    h = [b - a for a, b in zip(x, x[1:])]
+    d = [(b - a) / c for a, b, c in zip(y, y[1:], h)]
+    m = [d[0]] + [0.0] * (n - 2) + [d[-1]]
+    for i in range(1, n - 1):  # pendenza in ogni punto: media armonica pesata delle due vicine
+        a, b = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+        m[i] = (a + b) / (a / d[i - 1] + b / d[i])
+    for i in range(n - 1):  # e mai cosi' ripida da far tornare indietro la curva
+        r = math.hypot(m[i] / d[i], m[i + 1] / d[i])
+        if r > 3:
+            m[i], m[i + 1] = m[i] * 3 / r, m[i + 1] * 3 / r
+    fuori = []
+    for i in range(n - 1):
+        fuori.append((y[i], x[i]))
+        for k in range(1, in_mezzo + 1):
+            t = k / (in_mezzo + 1)
+            f = ((1 + 2 * t) * (1 - t) ** 2 * y[i] + t * (1 - t) ** 2 * h[i] * m[i]
+                 + t * t * (3 - 2 * t) * y[i + 1] + t * t * (t - 1) * h[i] * m[i + 1])
+            if fuori[-1][0] + 2e-4 < f < y[i + 1] - 2e-4:  # la libreria rifiuta i punti piu' vicini di 0,00005
+                fuori.append((f, x[i] + t * h[i]))
+    return fuori + [(y[-1], x[-1])]

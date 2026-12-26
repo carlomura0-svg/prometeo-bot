@@ -9,7 +9,7 @@ name: Prometeo - motore (tornei per bot)
 # - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
 #   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
 #   Cosi' un codice nuovo entra gia' dal lavoro dopo: la corsa in attesa, col codice vecchio, viene sostituita (17/12/2026).
-#   Ultimo codice entrato cosi': 26/12/2026, dove risponde una testa sola legge i due giornali insieme.
+#   Ultimo codice entrato cosi': 26/12/2026, curva liscia fra i percentili.
 # - Il lavoro successivo lo lancia un secondo lavoro ("successivo"), che parte anche se il motore muore prima della fine.
 # - Per fermare il motore: disattivare il workflow (Actions, "Disable workflow"), poi annullare il lavoro in attesa e
 #   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
@@ -82,7 +82,7 @@ jobs:
             if uv run python prometeo/bot/prometeo.py --torneo autunno --invia --quante 30 --previsioni 3 --tentativi tentativi.json > giro.txt 2>&1; then CODICE=0; else CODICE=$?; fi
             # nel registro pubblico solo conteggi e tipi di errore, mai domande, ragionamenti o previsioni
             # il RIEPILOGO per primo: con molte righe ERRORE il taglio non deve toglierlo (R10-5)
-            R=$( { grep -E "^RIEPILOGO" giro.txt | tail -1 || true; grep -E "^ERRORE" giro.txt || true; } | tr '\n' ' ' | cut -c1-600 || true)
+            R=$( { grep -E "^RIEPILOGO" giro.txt | tail -1 || true; grep -E "^ERRORE" giro.txt || true; } | tr '\n' ' ' | cut -c1-900 || true)
             RIGA=$(grep -E "^RIEPILOGO" giro.txt | tail -1 || true)
             SALTATE=$(echo "$RIGA" | grep -oE " saltate=[0-9]+" | cut -d= -f2 || true)
             FUORI=$(echo "$RIGA" | grep -oE " fuori=[0-9]+" | cut -d= -f2 || true)

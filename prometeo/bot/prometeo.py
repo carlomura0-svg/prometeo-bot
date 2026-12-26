@@ -68,7 +68,7 @@ MAX_TENTATIVI, MAX_ERRORI = 2, 4
 ATTESE = {2: 35 * 60, 3: 55 * 60}  # dopo quanti errori puliti -> secondi da aspettare dall'ultimo tentativo
 ID_BOT = 315602  # Prometeo
 # finiscono nel RIEPILOGO: cio' che manca deve vedersi
-CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "ombra": 0, "ombra_rotta": 0, "piano": 0, "piano_rotto": 0, "due_giornali": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
+CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "ombra": 0, "ombra_rotta": 0, "piano": 0, "piano_rotto": 0, "due_giornali": 0, "liscia_rotta": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
 RINVIATE, STATO = set(), {"tentativi": None}  # domande rimandate perche' la ricerca non ha risposto; tentativi di questo lavoro
 OMBRA = {"accesa": False}  # la seconda testa in ombra (decisione.py): la accende main, solo quando si pubblica
 OMBRE, OPERAI = {}, ThreadPoolExecutor(max_workers=2)  # domanda -> risposta in arrivo; operai suoi: non fa aspettare gli altri
@@ -155,6 +155,13 @@ def controlla_scala(previsione, domanda):
     return previsione
 
 
+def _distribuzione(coppie, domanda):
+    """La distribuzione da pubblicare. Se la libreria la rifiuta si deve vedere qui, non alla pubblicazione."""
+    nuova = NumericDistribution.from_question([Percentile(percentile=p, value=v) for p, v in coppie], domanda)
+    nuova.get_cdf()
+    return nuova
+
+
 def con_code_proprie(previsione, domanda):
     """Confronto 9 (17/12): fuori dai percentili 10 e 90 la probabilita' segue la larghezza data dal modello, invece
     della regola fissa della libreria (5% oltre ogni bordo aperto, il resto uniforme). Nel dubbio resta com'era."""
@@ -166,8 +173,12 @@ def con_code_proprie(previsione, domanda):
                                          domanda.open_lower_bound, domanda.open_upper_bound, domanda.zero_point)
         if len(coppie) == len(punti):  # scala logaritmica, valori uguali o gia' oltre i bordi: niente da aggiungere
             return previsione
-        nuova = NumericDistribution.from_question([Percentile(percentile=p, value=v) for p, v in coppie], domanda)
-        nuova.get_cdf()  # se la libreria la rifiuta si deve vedere qui, non alla pubblicazione
+        try:  # curva liscia per gli stessi punti (Confronto 46, 24/12); se non va, i segmenti dritti di prima
+            nuova = _distribuzione(code_numeriche.liscia(coppie), domanda)
+        except Exception as e:
+            CONTATORI["liscia_rotta"] += 1
+            logger.warning(f"curva liscia non usata su {domanda.page_url}: {type(e).__name__}")
+            nuova = _distribuzione(coppie, domanda)
     except Exception as e:
         CONTATORI["code_rotte"] += 1
         logger.warning(f"code proprie non usate su {domanda.page_url}: {type(e).__name__}")
@@ -768,6 +779,7 @@ def main():
           f"tornei_nuovi={len(lista) - 1 - len(gare)} tornei_rotti={rotti} elenco_letto={letto} "
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
+          f"liscia_rotta={CONTATORI['liscia_rotta']} "
           f"piano={CONTATORI['piano']} piano_rotto={CONTATORI['piano_rotto']} due_giornali={CONTATORI['due_giornali']} ricerche_in_piu={piano.CONTO['ricerche']} "
           f"ombra={CONTATORI['ombra']} ombra_rotta={CONTATORI['ombra_rotta']} "
           f"per_nome={len(per_nome)} gare={len(gare)} gare_fallite={gare_fallite} lontane={g('lontane')} tornei_ignoti={ignoti} ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
