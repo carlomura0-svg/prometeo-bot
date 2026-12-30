@@ -20,7 +20,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import certifi
 
@@ -55,6 +55,26 @@ def _registra(etichetta, modello, versione, entrata, uscita, secondi, esito):
                         "esito"])
         w.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), etichetta, modello, versione, entrata,
                     uscita, f"{secondi:.1f}", esito])
+
+
+def oggi(adesso=None):
+    """Dall'azzeramento della quota (le 08:00 UTC): modello -> [risposte buone, richieste consumate]. Un 503 consuma la richiesta
+    come una risposta (visto il 23 e il 24/12/2026: 9 risposte e 11 rifiuti, poi quota finita); un 429 no."""
+    adesso, conto = adesso or datetime.now(timezone.utc), {}
+    giorno = (adesso - timedelta(hours=8)).date()
+    if not os.path.exists(REGISTRO):
+        return conto
+    with open(REGISTRO, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            try:
+                suo = (datetime.fromisoformat(r["ora_utc"]) - timedelta(hours=8)).date()
+            except (KeyError, TypeError, ValueError):  # una riga tagliata a meta' non ferma il conto
+                continue
+            if suo == giorno and r.get("esito") and r["esito"] != "http 429":
+                c = conto.setdefault(r["modello"], [0, 0])
+                c[0] += r["esito"] == "ok"
+                c[1] += 1
+    return conto
 
 
 def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=SISTEMA, ragionamento=None):

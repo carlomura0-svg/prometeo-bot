@@ -9,7 +9,7 @@ name: Prometeo - motore (tornei per bot)
 # - Il timer resta come riserva, ogni 2 ore, per riavviare la catena se si spezza (minuto 23: GitHub sconsiglia
 #   l'inizio dell'ora). concurrency: uno acceso, uno in attesa. La catena riparte anche a ogni modifica di questo file.
 #   Cosi' un codice nuovo entra gia' dal lavoro dopo: la corsa in attesa, col codice vecchio, viene sostituita (17/12/2026).
-#   Ultimo codice entrato cosi': 30/12/2026, il file robots delle pagine citate.
+#   Ultimo codice entrato cosi': 30/12/2026, il conto delle richieste gratuite.
 # - Il lavoro successivo lo lancia un secondo lavoro ("successivo"), che parte anche se il motore muore prima della fine.
 # - Per fermare il motore: disattivare il workflow (Actions, "Disable workflow"), poi annullare il lavoro in attesa e
 #   quello acceso. Annullare senza disattivare ferma la catena solo fino al timer di riserva (al massimo 2 ore).
@@ -63,6 +63,20 @@ jobs:
           version: "0.13.1"
       - name: Install dependencies
         run: uv sync --locked
+      - name: Il registro dei consumi del lavoro prima
+        # la quota gratuita e' al giorno, i lavori durano 5 ore: senza il registro di prima il bot non sa quante richieste restano (30/12/2026)
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: prometeo/dati/consumi_gemini.csv
+          key: consumi-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: consumi-
+      - name: Solo le ultime righe del registro
+        continue-on-error: true
+        run: |
+          f=prometeo/dati/consumi_gemini.csv
+          [ ! -s "$f" ] || { head -1 "$f"; tail -n +2 "$f" | tail -3000; } > "$RUNNER_TEMP/consumi.csv"
+          [ ! -s "$RUNNER_TEMP/consumi.csv" ] || mv "$RUNNER_TEMP/consumi.csv" "$f"
       - name: Un giro ogni 20 minuti per 5 ore
         id: giri
         # sotto il limite del lavoro (350): se un giro si blocca restano i minuti per i registri
@@ -132,6 +146,13 @@ jobs:
         env:
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Il registro dei consumi per il lavoro dopo
+        if: always()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: prometeo/dati/consumi_gemini.csv
+          key: consumi-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Registri
         if: always()
         uses: actions/upload-artifact@v4

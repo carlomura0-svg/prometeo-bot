@@ -52,6 +52,7 @@ from itertools import count  # noqa: E402
 import decisione  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from cervello_api import FORTE, LEGGERO, RISERVA, CervelloApi  # noqa: E402
+import gemini_api  # noqa: E402
 import lettura  # noqa: E402
 
 # Tornei in cui il bot puo' lavorare: nome -> (id per l'API, slug che ogni domanda deve avere).
@@ -413,6 +414,15 @@ def crea_bot(invia, previsioni, leggero=False, riserva=""):
         llms=llms,
         metaculus_client=ClientPrometeo(),  # commento obbligatorio che non si perde (vedi la classe)
     )
+
+
+def conto_ai():
+    """Per il riepilogo: risposte buone e richieste consumate oggi da ogni modello forte, come 3.8-flash:5/9. Non ferma mai il giro."""
+    try:
+        c = gemini_api.oggi()
+    except Exception as e:
+        return f"non_letto({type(e).__name__})"
+    return ",".join(f"{m.removeprefix('gemini-')}:{c[m][0]}/{c[m][1]}" for m in FORTE + RISERVA if m in c) or "0"
 
 
 def leggi_tentativi(percorso):
@@ -787,7 +797,7 @@ def main():
           f"riuscite={g('nuove') - errori - rinvii} errori={errori} senza_notizie={CONTATORI['senza_notizie']} "
           f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} "
           f"tornei_nuovi={len(lista) - 1 - len(gare)} tornei_rotti={rotti} elenco_letto={letto} "
-          f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} code={CONTATORI['code']} "
+          f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} ai={conto_ai()} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
           f"liscia_rotta={CONTATORI['liscia_rotta']} "
           f"piano={CONTATORI['piano']} piano_rotto={CONTATORI['piano_rotto']} due_giornali={CONTATORI['due_giornali']} ricerche_in_piu={piano.CONTO['ricerche']} "

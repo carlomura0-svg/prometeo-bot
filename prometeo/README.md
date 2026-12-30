@@ -131,6 +131,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     six weeks, computed once from FiveThirtyEight's daily average for 2017-2021 (CC BY 4.0) (`bot/sondaggi.py`).
   - 30 December 2026: before reading a page linked in a question the bot asks the site's robots.txt and skips the page if
     programs are not allowed there, or if the site does not answer; error answers of the BLS API are no longer passed to the model.
+  - 30 December 2026: the engine keeps count of the free requests each strong model has used since the daily reset (a 503 uses one as well),
+    carries the count from one job to the next and prints it in the summary. No forecast changes.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
