@@ -298,7 +298,7 @@ class Prometeo(FallTemplateBot2026):
                 raise RuntimeError("la ricerca non ha risposto: domanda rimandata al giro dopo") from e
             trovati = ""
         col_titolo, giornali = trovati, []
-        try:  # altre ricerche, un giornale per ogni modo (piano.py, 26/12). Provate sulle domande si'/no; sui numeri decide piano.SUI_NUMERI
+        try:  # altre ricerche, un giornale per ogni modo (piano.py, 26/12). Sui numeri decide piano.SUI_NUMERI
             if isinstance(question, (BinaryQuestion, NumericQuestion)):
                 giornali = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(GIORNALAI, partial(
                     piano.giornali, question.question_text, question.resolution_criteria, trovati,
@@ -389,7 +389,7 @@ class Prometeo(FallTemplateBot2026):
 
 
 def crea_bot(invia, previsioni, leggero=False, riserva=""):
-    forti = {"prima": RISERVA + FORTE, "dopo": FORTE + RISERVA}.get(riserva, FORTE)  # solo per le gare in piu'
+    forti = {"prima": RISERVA + FORTE, "dopo": FORTE + RISERVA}.get(riserva, FORTE)  # la stagione usa la riserva solo dopo le sue due
     llms = {"default": CervelloApi(LEGGERO if leggero else forti, etichetta="prova" if leggero else "previsione",
                                    ragionamento=None if leggero else "high"),
             "parser": CervelloApi(LEGGERO, etichetta="lettore"),
@@ -444,7 +444,7 @@ def _data(testo):
 #   previsione sola a domanda: sono circa 60 in due giorni, e le richieste gratuite dei modelli forti sono 40 al giorno.
 # - Market Pulse conta solo la previsione in piedi alla chiusura e una domanda resta aperta circa una settimana: si prevede
 #   nelle ultime 40 ore. Le domande a due settimane chiudono la domenica notte, quindi a mercati fermi.
-# Tutte e due usano anche i modelli di riserva (cervello_api.py), che la stagione non tocca.
+# Tutte e due usano anche i modelli di riserva (cervello_api.py); la stagione li chiama solo quando i suoi due non rispondono (28/12/2026).
 MINIBENCH = ["2026-12-28", "2027-01-11"]
 FRA_DUE_STAGIONI = {"2027-01-11"}  # qui le AI della stagione sono libere; negli altri si usano prima quelle di riserva
 
@@ -736,8 +736,9 @@ def main():
     # client legati al primo ciclo, gia' chiuso. I tornei vanno uno alla volta, come prima.
     async def prevedi_tutte():
         coppie = []
-        for _, prime, riprese, gara in piani:
-            quante, altro = (gara["previsioni"], {"riserva": gara["riserva"]}) if gara else (a.previsioni, {})
+        # prima le gare in piu' (una risposta a domanda, chiudono in poche ore), poi la stagione, che adesso ha anche la riserva: cosi' non resta a secco nessuna (R27, 28/12)
+        for _, prime, riprese, gara in sorted(piani, key=lambda p: p[3] is None):
+            quante, altro = (gara["previsioni"], {"riserva": gara["riserva"]}) if gara else (a.previsioni, {"riserva": "dopo"})
             gruppi = [(qs, crea_bot(a.invia, n, a.leggero, **altro)) for qs, n in ((prime, quante), (riprese, 1)) if qs]
             esiti = await asyncio.gather(*[b.forecast_questions(qs, return_exceptions=True) for qs, b in gruppi])
             coppie += [(q, r) for (qs, _), rs in zip(gruppi, esiti) for q, r in zip(qs, rs)]

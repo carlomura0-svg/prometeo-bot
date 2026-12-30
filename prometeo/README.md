@@ -124,6 +124,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     instead of straight segments (`bot/code_numeriche.py`).
   - 30 December 2026: the searches written by the light model are now used on numeric questions too, by all the runs
     (`SUI_NUMERI` in `bot/piano.py`).
+  - 30 December 2026: the season falls back on the two reserve models as well when the first two are overloaded, and runs after the shorter contests: in the fall,
+    18 questions out of 50 got fewer than three runs.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
