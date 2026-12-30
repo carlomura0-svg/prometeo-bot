@@ -122,6 +122,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     (MiniBench), that run reads both newspapers together.
   - 26 December 2026: numeric forecasts follow a smooth monotone curve through the model's percentiles
     instead of straight segments (`bot/code_numeriche.py`).
+  - 30 December 2026: the searches written by the light model are now used on numeric questions too, by all the runs
+    (`SUI_NUMERI` in `bot/piano.py`).
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
