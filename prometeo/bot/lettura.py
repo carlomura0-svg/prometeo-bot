@@ -52,9 +52,11 @@ def _data(s):
 
 
 def _percentili(testo, converti):
-    ultimi = {}
+    ultimi, prima = {}, 0
     for p, v in re.findall(r"Percentile\s+(\d{1,2})\s*:\s*([^\n]*)", testo):
-        ultimi[int(p)] = v  # vale l'ultima: la risposta finale e' in fondo
+        if int(p) <= prima:  # i percentili ricominciano: e' un altro elenco. Vale l'ultimo, da solo: mescolarlo con quello prima inventerebbe una fascia (30/12/2026)
+            ultimi = {}
+        ultimi[int(p)], prima = v, int(p)
     if not all(p in ultimi for p in PERCENTILI):
         return None
     valori = [converti(ultimi[p]) for p in PERCENTILI]

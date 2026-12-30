@@ -135,6 +135,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     carries the count from one job to the next and prints it in the summary. No forecast changes.
   - 30 December 2026: a model that has just refused a request (503) or timed out is asked last for the next three minutes: the attempt uses the daily
     quota and right after a refusal it answers one time in three.
+  - 30 December 2026: when an answer contains two lists of percentiles only the last one is read, never a mix; the count of the free requests follows the
+    quota's own clock (midnight in California).
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

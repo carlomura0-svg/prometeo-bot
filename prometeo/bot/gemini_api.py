@@ -20,7 +20,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import certifi
 
@@ -33,6 +34,7 @@ PAUSA = {"gemini-3.5-flash-lite": 4.5, "gemini-3.1-flash-lite": 4.5}  # 15 al mi
 PAUSA_ALTRI = 13.0  # 5 al minuto
 _ultima = {}
 _ctx = ssl.create_default_context(cafile=certifi.where())
+AL_GIORNO, CALIFORNIA = 20, ZoneInfo("America/Los_Angeles")  # richieste al giorno di ogni modello forte; l'orologio della quota
 RIPOSO, _rifiuti = 180, {}  # secondi; modello -> quando ha detto l'ultimo no
 _lucchetti, _guardia = {}, threading.Lock()  # il bot chiama da piu' fili insieme: il ritmo al minuto va protetto
 
@@ -66,23 +68,41 @@ def in_ordine(catena, adesso=None):
 
 
 def oggi(adesso=None):
-    """Dall'azzeramento della quota (le 08:00 UTC): modello -> [risposte buone, richieste consumate]. Un 503 consuma la richiesta
-    come una risposta (visto il 23 e il 24/12/2026: 9 risposte e 11 rifiuti, poi quota finita); un 429 no."""
-    adesso, conto = adesso or datetime.now(timezone.utc), {}
-    giorno = (adesso - timedelta(hours=8)).date()
+    """Dall'azzeramento della quota (mezzanotte in California: le 08:00 UTC d'inverno, le 07:00 dal 14/03): modello -> [risposte buone,
+    richieste consumate]. Un 503 consuma la richiesta come una risposta (visto il 23 e il 24/12/2026: 9 risposte e 11 rifiuti, poi quota
+    finita); un 429 no, ma due di fila vogliono dire che la quota e' finita, anche per richieste che questo registro non conosce."""
+    adesso, conto, di_fila = adesso or datetime.now(timezone.utc), {}, {}
+    giorno = adesso.astimezone(CALIFORNIA).date()
     if not os.path.exists(REGISTRO):
         return conto
     with open(REGISTRO, newline="", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             try:
-                suo = (datetime.fromisoformat(r["ora_utc"]) - timedelta(hours=8)).date()
+                suo = datetime.fromisoformat(r["ora_utc"]).astimezone(CALIFORNIA).date()
             except (KeyError, TypeError, ValueError):  # una riga tagliata a meta' non ferma il conto
                 continue
-            if suo == giorno and r.get("esito") and r["esito"] != "http 429":
-                c = conto.setdefault(r["modello"], [0, 0])
+            if suo != giorno or not r.get("esito"):
+                continue
+            c, di_fila[r["modello"]] = conto.setdefault(r["modello"], [0, 0]), di_fila.get(r["modello"], 0) + 1 if r["esito"] == "http 429" else 0
+            if r["esito"] != "http 429":
                 c[0] += r["esito"] == "ok"
                 c[1] += 1
-    return conto
+    for m, n in di_fila.items():
+        if n >= 2 and "lite" not in m:
+            conto[m][1] = max(conto[m][1], AL_GIORNO)
+    return {m: c for m, c in conto.items() if c[1]}
+
+
+def giorno_coperto(adesso=None):
+    """Vero se il registro comincia prima dell'azzeramento di oggi: altrimenti si e' perso per strada e il conto del giorno non e' completo."""
+    if not os.path.exists(REGISTRO):
+        return False
+    with open(REGISTRO, newline="", encoding="utf-8") as f:
+        prima = next(csv.DictReader(f), None)
+    try:
+        return datetime.fromisoformat(prima["ora_utc"]).astimezone(CALIFORNIA).date() < (adesso or datetime.now(timezone.utc)).astimezone(CALIFORNIA).date()
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=SISTEMA, ragionamento=None):
