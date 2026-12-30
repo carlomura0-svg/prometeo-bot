@@ -43,6 +43,7 @@ import formato  # noqa: E402
 import ricette  # noqa: E402
 import notizie  # noqa: E402
 import ampiezze  # noqa: E402
+import sondaggi  # noqa: E402
 import code_numeriche  # noqa: E402
 import piano  # noqa: E402
 from forecasting_tools import BinaryQuestion  # noqa: E402
@@ -333,13 +334,21 @@ class Prometeo(FallTemplateBot2026):
             ampiezza = ""
         if ampiezza:
             testo += "\n\n" + ampiezza
+        try:  # medie di sondaggi: valore di oggi da Wikipedia e di quanto si muovono di solito
+            medie = await asyncio.wait_for(asyncio.to_thread(sondaggi.blocco, question.question_text), 40)
+        except Exception as e:
+            logger.warning(f"medie dei sondaggi non aggiunte per {question.page_url}: {e}")
+            medie = ""
+        if medie:
+            testo += "\n\n" + medie
         letto = notizie.per_la_nota(pagine, trovati) or "No news could be retrieved for this question."
         if len(giornali) > 1:  # le teste non leggono tutte le stesse cose; la nota le elenca tutte
             PER_TESTA[chiave(question)] = [testo.replace(trovati, unione(col_titolo, righe), 1) for _, righe in giornali]
             TURNI[chiave(question)] = count()
         elif PER_TESTA:  # la stessa domanda riprovata: via i giornali del giro prima
             PER_TESTA.pop(chiave(question), None)
-        NOTE[testo] = letto + ("\n\n" + ampiezza if ampiezza else "")
+        fonte = sondaggi.per_la_nota(medie)
+        NOTE[testo] = letto + ("\n" + fonte if fonte else "") + ("\n\n" + ampiezza if ampiezza else "")
         if OMBRA["accesa"]:  # la seconda testa risponde mentre l'AI ragiona; mai nel testo per il modello (24/12)
             OMBRE[chiave(question)] = OPERAI.submit(decisione.in_ombra, question, testo, date.today().isoformat())
         return testo

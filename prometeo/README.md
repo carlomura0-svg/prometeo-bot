@@ -126,6 +126,9 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     (`SUI_NUMERI` in `bot/piano.py`).
   - 30 December 2026: the season falls back on the two reserve models as well when the first two are overloaded, and runs after the shorter contests: in the fall,
     18 questions out of 50 got fewer than three runs.
+  - 30 December 2026: for questions on Donald Trump's approval or favorability and on national polling averages, the model now also reads
+    the latest averages from the table of a Wikipedia article (CC BY-SA 4.0) and how much such an average usually moves in one to
+    six weeks, computed once from FiveThirtyEight's daily average for 2017-2021 (CC BY 4.0) (`bot/sondaggi.py`).
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
