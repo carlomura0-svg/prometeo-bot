@@ -33,6 +33,7 @@ PAUSA = {"gemini-3.5-flash-lite": 4.5, "gemini-3.1-flash-lite": 4.5}  # 15 al mi
 PAUSA_ALTRI = 13.0  # 5 al minuto
 _ultima = {}
 _ctx = ssl.create_default_context(cafile=certifi.where())
+RIPOSO, _rifiuti = 180, {}  # secondi; modello -> quando ha detto l'ultimo no
 _lucchetti, _guardia = {}, threading.Lock()  # il bot chiama da piu' fili insieme: il ritmo al minuto va protetto
 
 
@@ -55,6 +56,13 @@ def _registra(etichetta, modello, versione, entrata, uscita, secondi, esito):
                         "esito"])
         w.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), etichetta, modello, versione, entrata,
                     uscita, f"{secondi:.1f}", esito])
+
+
+def in_ordine(catena, adesso=None):
+    """La catena, con in fondo chi ha appena detto di no (503 o tempo scaduto). Il tentativo a vuoto consuma la quota, e subito dopo un no la
+    stessa AI risponde una volta su tre; dopo un si' tre su quattro (registro dal 15/12/2026)."""
+    adesso = adesso or time.time()
+    return sorted(catena, key=lambda m: adesso - _rifiuti.get(m, 0) < RIPOSO)
 
 
 def oggi(adesso=None):
@@ -103,6 +111,7 @@ def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=
         except urllib.error.HTTPError as e:
             dettaglio = e.read()[:400].decode("utf-8", "replace")
             _registra(etichetta, modello, "", 0, 0, time.time() - t0, f"http {e.code}")
+            _rifiuti[modello] = time.time()
             n429 += e.code == 429
             # Il 429 della quota del giorno spesso non dice 'PerDay' (10/12: 76 rifiuti senza dettagli). 3 rifiuti di fila,
             # con attese di 20 e 40 secondi in mezzo, durano piu' di un minuto: non e' il limite al minuto.
@@ -115,6 +124,7 @@ def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=
             raise RuntimeError(f"Gemini {modello}: HTTP {e.code} {dettaglio[:150]}")
         except (urllib.error.URLError, TimeoutError) as e:
             _registra(etichetta, modello, "", 0, 0, time.time() - t0, f"rete {type(e).__name__}")
+            _rifiuti[modello] = time.time()
             if n < tentativi - 1:
                 time.sleep(attesa)
                 continue
@@ -126,5 +136,6 @@ def chiama(testo, modello, etichetta="", temperatura=None, tentativi=5, sistema=
                   u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0), time.time() - t0,
                   "ok" if risposta else "vuota")
         if risposta:
+            _rifiuti.pop(modello, None)
             return risposta, j.get("modelVersion", modello)
     raise RuntimeError(f"Gemini {modello}: nessuna risposta dopo {tentativi} tentativi")

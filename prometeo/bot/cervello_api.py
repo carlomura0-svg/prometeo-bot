@@ -49,7 +49,7 @@ class CervelloApi(GeneralLlm):
         else:  # lista di messaggi: si uniscono come testo
             testo = "\n\n".join(str(m.get("content", "")) if isinstance(m, dict) else str(m) for m in prompt)
         errori = []
-        for modello in self.catena:
+        for modello in gemini_api.in_ordine(self.catena):  # chi ha appena detto di no va in fondo (30/12/2026)
             try:
                 r, vero = await asyncio.to_thread(gemini_api.chiama, testo, modello, etichetta=self.etichetta,
                                                   tentativi=self.tentativi, ragionamento=self.ragionamento)
