@@ -129,6 +129,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 30 December 2026: for questions on Donald Trump's approval or favorability and on national polling averages, the model now also reads
     the latest averages from the table of a Wikipedia article (CC BY-SA 4.0) and how much such an average usually moves in one to
     six weeks, computed once from FiveThirtyEight's daily average for 2017-2021 (CC BY 4.0) (`bot/sondaggi.py`).
+  - 30 December 2026: before reading a page linked in a question the bot asks the site's robots.txt and skips the page if
+    programs are not allowed there, or if the site does not answer; error answers of the BLS API are no longer passed to the model.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

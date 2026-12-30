@@ -205,6 +205,9 @@ class _Rinvii(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if oscurato(newurl):
             raise urllib.error.HTTPError(newurl, code, "sito che il bot non legge", headers, fp)
+        prima, dopo = (urllib.parse.urlsplit(x) for x in (req.full_url, newurl))
+        if dopo.netloc != prima.netloc and dopo.path != "/robots.txt" and not ammessa(newurl):  # rimandati a un altro sito: vale il suo permesso
+            raise urllib.error.HTTPError(newurl, code, "il sito non ammette i programmi", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -284,6 +287,82 @@ UFFICIALI = tuple((nome, re.compile(regola, re.IGNORECASE), usa, url) for nome, 
 ))
 
 
+# Il file robots di un sito (RFC 9309), chiesto una volta per sito in ogni giro: una pagina citata nella domanda si legge solo
+# se il sito ammette li' un programma col nostro nome (28/12/2026).
+_ROBOTS, _ROBOTS_FILA = {}, {}
+_ROBOTS_CHIAVE = threading.Lock()
+
+
+def _regole_robots(testo, chi):
+    """[(permesso, percorso)] che valgono per il programma chi: il gruppo col suo nome, altrimenti quello di tutti."""
+    gruppi, nomi, regole, dentro = [], [], [], False
+    for r in testo.lstrip(chr(0xfeff)).splitlines():  # il segno invisibile di Windows in testa farebbe sparire la prima riga
+        k, _, v = r.split("#", 1)[0].strip().partition(":")
+        k, v = k.strip().lower(), v.strip()
+        if k == "user-agent":
+            if dentro:
+                gruppi.append((nomi, regole))
+                nomi, regole, dentro = [], [], False
+            nomi.append(v.lower())
+        elif k in ("allow", "disallow"):
+            dentro = True
+            regole.append((k == "allow", v))
+    gruppi.append((nomi, regole))
+    mie = [r for n, r in gruppi if chi in n] or [r for n, r in gruppi if "*" in n]
+    return [x for r in mie for x in r if x[1]]
+
+
+def _combacia(regola, via):
+    """Vero se l'indirizzo segue la regola: * vale qualsiasi cosa, $ in fondo vuol dire fine. Fatto a mano, in un passaggio solo:
+    con le espressioni regolari una regola piena di stelle teneva fermo il bot per decine di secondi (revisore R28)."""
+    fine = regola.endswith("$")
+    pezzi = (regola[:-1] if fine else regola).split("*")
+    if not via.startswith(pezzi[0]):
+        return False
+    qui = len(pezzi[0])
+    for k, p in enumerate(pezzi[1:], 1):
+        if fine and k == len(pezzi) - 1:
+            return len(via) - len(p) >= qui and via.endswith(p)
+        trovato = via.find(p, qui)
+        if trovato < 0:
+            return False
+        qui = trovato + len(p)
+    return not fine or qui == len(via)
+
+
+def _file_robots(sito):
+    """Le regole del sito: lista vuota se non ne ha (404 e simili). None, cioe' non si legge, se dice di no (401, 403, 429) o non risponde."""
+    try:
+        req = urllib.request.Request(sito + "/robots.txt", headers={"User-Agent": CHI, "Accept-Encoding": "identity"})
+        with _APRI.open(req, timeout=8) as r:
+            grezzo = r.read(500_000)
+        if grezzo[:2] == b"\x1f\x8b":  # alcuni siti comprimono anche se non richiesto
+            grezzo = gzip.decompress(grezzo)
+        return _regole_robots(grezzo.decode("utf-8", "replace"), CHI.split("/")[0])
+    except urllib.error.HTTPError as e:
+        return [] if 400 <= e.code < 500 and e.code not in (401, 403, 429) else None
+    except Exception:
+        return None
+
+
+def ammessa(url):
+    """Vero se il sito lascia leggere questa pagina a un programma. Vince la regola piu' lunga; a parita' vince il permesso."""
+    u = urllib.parse.urlsplit(url)
+    sito, via = f"{u.scheme}://{u.netloc}", urllib.parse.unquote((u.path or "/") + ("?" + u.query if u.query else ""))[:2000]
+    with _ROBOTS_CHIAVE:
+        fila = _ROBOTS_FILA.setdefault(sito, threading.Lock())
+    with fila:  # due pagine dello stesso sito: una richiesta sola
+        if sito not in _ROBOTS:
+            _ROBOTS[sito] = _file_robots(sito)
+    if _ROBOTS[sito] is None:
+        return False
+    meglio = (-1, True)
+    for si, p in _ROBOTS[sito]:
+        if _combacia(urllib.parse.unquote(p), via):
+            meglio = max(meglio, (len(p), si))
+    return meglio[1]
+
+
 def fonti_ufficiali(titolo, massimo=2):
     """[(nome, indirizzo)] delle pagine ufficiali per la serie di cui parla il titolo; di solito nessuna o una."""
     titolo = titolo or ""
@@ -312,7 +391,12 @@ def pagine_della_domanda(*testi, max_pagine=5, tempo_max=30):
 
     def leggi_una(u):
         try:
-            risultati[u] = testo_pagina(u)
+            if u not in ufficiali and not ammessa(u):  # le pagine ufficiali le abbiamo controllate a mano
+                return
+            t = testo_pagina(u)
+            if u.startswith(_BLS) and "REQUEST_SUCCEEDED" not in (t or ""):  # richieste della giornata finite, o serie sbagliata: e' un avviso, non un dato
+                return
+            risultati[u] = t
         except Exception:  # pagina che non risponde o malformata: si va avanti
             risultati[u] = None
 
