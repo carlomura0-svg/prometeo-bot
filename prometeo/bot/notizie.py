@@ -370,6 +370,18 @@ def fonti_ufficiali(titolo, massimo=2):
             if regola.search(titolo) and (not usa or _USA.search(titolo))][:massimo]
 
 
+# Siti di altri bot in gara, con le loro previsioni (30/12/2026): fuori dalle ricerche e dalle pagine citate nella domanda.
+ALTRI_BOT = ("prolepsia.com", "takeoff.watch", "futuresearch.ai", "mantic.com")
+
+
+def di_altri_bot(u):
+    try:
+        sito = (urllib.parse.urlsplit(u).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return any(sito == d or sito.endswith("." + d) for d in ALTRI_BOT)
+
+
 def pagine_della_domanda(*testi, max_pagine=5, tempo_max=30):
     """Testo delle prime pagine citate nei testi della domanda (esclusa Metaculus), lette in parallelo, piu' la pagina
     ufficiale della serie se il titolo (il primo testo) parla di una di quelle in UFFICIALI.
@@ -382,7 +394,7 @@ def pagine_della_domanda(*testi, max_pagine=5, tempo_max=30):
     for t in (*testi[2:], *testi[:2]):
         for u in URL.findall(t or ""):
             u = u.rstrip(".,;:#")
-            if "metaculus.com" not in u and not oscurato(u) and u not in indirizzi:
+            if "metaculus.com" not in u and not oscurato(u) and not di_altri_bot(u) and u not in indirizzi:
                 indirizzi.append(u)
     indirizzi = indirizzi[:max_pagine]
     ufficiali = {u: nome for nome, u in fonti_ufficiali(testi[0] if testi else "")}
@@ -447,7 +459,7 @@ SITI_FUORI = OSCURATI + SENZA_CONSENSO + ("metaculus.com", "manifold.markets", "
                                           "oddschecker.com", "betfair.com", "votehub.com", "pdata.world",
                                           "yahoofinance.com", "google.com", "lines.com", "optimize.com",
                                           "coinrithm.com", "predxy.com", "dialectica.xyz", "foresy.com", "oddia.app", "octagonai.co",
-                                          "polym.trade", "patron.is", "prophetx.live", "aheadofprint.com")
+                                          "polym.trade", "patron.is", "prophetx.live", "aheadofprint.com") + ALTRI_BOT
 _PREVISORI = re.compile(r"(?i)(odds|forecast|predict|betting|sportsbook|bookmaker|polymarket|kalshi|manifold|metaculus|"
                         r"futuur|smarkets|agenticlearning|goodjudgment|gjopen|foresee|walletinvestor|30rates)")
 _PAGINE_QUOTE = re.compile(r"(?i)/(?:predictions?|prediction[-_]?markets?|odds)(?:/|$)|/event/kx")

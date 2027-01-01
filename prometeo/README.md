@@ -137,6 +137,7 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     quota and right after a refusal it answers one time in three.
   - 30 December 2026: when an answer contains two lists of percentiles only the last one is read, never a mix; the count of the free requests follows the
     quota's own clock (midnight in California).
+  - 1 January 2027: the sites of other competing bots, which publish their own forecasts, are left out of the search results and of the linked pages it reads.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
