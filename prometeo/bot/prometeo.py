@@ -795,7 +795,7 @@ def main():
     print(f"RIEPILOGO torneo={'+'.join(n for n, _, _ in lista)} aperte={g('aperte')} fuori={g('fuori')} "
           f"gia_fatte={g('gia_fatte')} saltate={g('saltate')} rimandate={g('rimandate')} nuove={g('nuove')} "
           f"riuscite={g('nuove') - errori - rinvii} errori={errori} senza_notizie={CONTATORI['senza_notizie']} "
-          f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} "
+          f"riparati={g('riparati')} scala={CONTATORI['scala']} istruzioni={notizie.TOLTE['istruzioni']} pagine_difficili={notizie.DIFFICILI['aperte']} "
           f"tornei_nuovi={len(lista) - 1 - len(gare)} tornei_rotti={rotti} elenco_letto={letto} "
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} ai={conto_ai()} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "

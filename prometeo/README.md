@@ -138,6 +138,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 30 December 2026: when an answer contains two lists of percentiles only the last one is read, never a mix; the count of the free requests follows the
     quota's own clock (midnight in California).
   - 1 January 2027: the sites of other competing bots, which publish their own forecasts, are left out of the search results and of the linked pages it reads.
+  - 2 January 2027: PDF files and pages that need a browser to show their text are now read too, through the page reader of the same search service.
+    Only pages linked in the question whose robots file allows this bot; a site that refuses the bot is not read in any other way.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

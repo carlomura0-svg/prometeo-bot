@@ -222,9 +222,11 @@ CHI = "metaculus-tournament-bot/1.0 (automated forecasting, low volume) python-u
 def testo_pagina(url, max_byte=1_500_000):
     req = urllib.request.Request(url, headers={"User-Agent": CHI, "Accept-Encoding": "identity"})
     with _APRI.open(req, timeout=15) as r:
+        if getattr(r, "status", 200) != 200 or _ACCESSO.search(urllib.parse.urlsplit(r.geturl() if hasattr(r, "geturl") else url).path):
+            RESPINTE.add(url)  # un 202 o un rinvio alla pagina di accesso: non e' un si'
         tipo = (r.headers.get("Content-Type") or "").lower()
         if not any(t in tipo for t in ("text/html", "text/plain", "json", "csv", "xml")):
-            return None  # PDF, immagini e altro: per ora si saltano
+            return None  # PDF, immagini e altro: vedi _difficile
         grezzo = r.read(max_byte)
         codifica = (r.headers.get("Content-Encoding") or "").lower()
         insieme = r.headers.get_content_charset() or "utf-8"
@@ -233,6 +235,8 @@ def testo_pagina(url, max_byte=1_500_000):
     elif "deflate" in codifica:
         grezzo = zlib.decompress(grezzo)
     testo = grezzo.decode(insieme, "replace")
+    if len(testo) < 60_000 and _SFIDA.search(testo):
+        RESPINTE.add(url)
     if "html" in tipo:
         p = _Testo()
         p.feed(testo)
@@ -307,6 +311,9 @@ def _regole_robots(testo, chi):
         elif k in ("allow", "disallow"):
             dentro = True
             regole.append((k == "allow", v))
+        elif k == "content-signal" and re.search(r"(?i)\bai-input\s*=\s*no\b", v):  # il sito non vuole che un'AI legga i suoi testi: vale piu' di ogni permesso
+            dentro = True
+            regole.append((False, "*" * 2000))
     gruppi.append((nomi, regole))
     mie = [r for n, r in gruppi if chi in n] or [r for n, r in gruppi if "*" in n]
     return [x for r in mie for x in r if x[1]]
@@ -382,7 +389,59 @@ def di_altri_bot(u):
     return any(sito == d or sito.endswith("." + d) for d in ALTRI_BOT)
 
 
-def pagine_della_domanda(*testi, max_pagine=5, tempo_max=30):
+# Pagine difficili (gennaio 2027): i PDF, e quelle che si riempiono solo dentro un browser. Le apre il servizio di ricerca del bot, gratis e senza
+# chiave, e solo dopo che il file robots del sito ci ha ammessi e il sito ha risposto. A chi ci rifiuta (403 e simili, o "dimostra che sei umano")
+# non si gira intorno.
+APRI_PAGINA = "https://api.keenable.ai/v1/fetch/public"
+POCO = 500  # lettere: sotto, la pagina e' vuota o e' solo il suo guscio
+SENZA_LETTORE = ("realclearpolling.com", "realclearpolitics.com")  # affidano i programmi a un controllo contro i robot
+# Un rifiuto non e' solo un 403 (revisore R34): una pagina corta che chiede di entrare, di abbonarsi o di dimostrare che si e' umani, in piu' lingue.
+_RIFIUTO = re.compile(r"(?i)captcha|access (?:is )?(?:denied|restricted)|are you (?:a )?(?:human|robot)|not a robot|verify (?:that )?you|unusual traffic|(?:request|you have been) blocked|forbidden"
+                      r"|just a moment|checking your browser|pardon our interruption|security check|enable (?:javascript and )?cookies|attention required"
+                      r"|\b(?:sign|log) ?in (?:to|or|with|required)\b|please (?:sign|log) ?in|subscribe to (?:read|continue|unlock)|subscribers? only|for subscribers"
+                      r"|robot check|(?:un|ein|uma?) robot|acceso denegado|acces refuse|acc\u00e8s refus\u00e9|accesso negato|zugriff verweigert|iniciar sesi|se connecter|anmelden|abbonati|v\u00e9rifi|verifi(?:ca|que|quen) que")
+# Gli stessi segni nel codice della pagina: le sfide fatte solo di programmi non hanno testo. Cloudflare mette "challenge-platform" anche nelle pagine buone.
+_SFIDA = re.compile(r"(?i)_cf_chl_opt|cf-chl-|captcha-delivery|px-captcha|_incapsula_resource|sec-cpt|awswaf|distil_r_captcha|kpsdk|<title>\s*(?:just a moment|attention required|access denied|pardon our)")
+_ACCESSO = re.compile(r"(?i)/(?:log-?in|sign-?in|sign-?up|subscribe|register|auth|sso|captcha|challenge)(?:[/.]|$)")
+RESPINTE = set()  # indirizzi che ci hanno risposto cosi': il lettore non li apre
+DIFFICILI = {"aperte": 0}
+
+
+def dal_lettore(url, ore=6):
+    """La risposta del lettore per un indirizzo solo: status, content, stale, error."""
+    req = urllib.request.Request(APRI_PAGINA, method="POST", data=json.dumps({
+        "urls": [url], "retrieval": {"max_age_hours": ore}, "content": {"max_chars": 200000}}).encode(), headers={
+        "Content-Type": "application/json", "Accept": "application/json", "X-Keenable-Title": "metaculus-tournament-bot"})
+    with urllib.request.urlopen(req, context=CTX, timeout=25) as r:
+        risposta = json.loads(_leggi(r))
+    pagine = risposta.get("results") if isinstance(risposta, dict) else None
+    return pagine[0] if isinstance(pagine, list) and pagine and isinstance(pagine[0], dict) else {}
+
+
+def pagina_da(p):
+    """Il testo, con le sue righe, dentro una risposta del lettore; "" se non ce l'ha o se e' una copia vecchia."""
+    if p.get("status") != "ok" or p.get("stale") or not isinstance(p.get("content"), str):
+        return ""
+    return re.sub(r"!?\[([^\]\n]*)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?: \"[^\"\n]*\")?\)", r"\1", p["content"])  # dei collegamenti resta la scritta
+
+
+def _difficile(url, testo):
+    """Il sito ha risposto, ma di testo non ce n'e' quasi: si chiede al lettore. Se non riesce resta quello che c'era."""
+    sito = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+    if len(testo or "") >= POCO or url in RESPINTE or _RIFIUTO.search(testo or "") or any(sito == d or sito.endswith("." + d) for d in SENZA_LETTORE):
+        return testo
+    try:
+        nuovo = re.sub(r"\s+", " ", pagina_da(dal_lettore(url))).strip()
+    except Exception:
+        return testo
+    if len(nuovo) <= len(testo or "") or (len(nuovo) < 3000 and _RIFIUTO.search(nuovo)):  # il rifiuto l'ha preso il lettore; in una pagina lunga "sign in" e' solo il menu
+        return testo
+    with _CONTA:
+        DIFFICILI["aperte"] += 1
+    return nuovo
+
+
+def pagine_della_domanda(*testi, max_pagine=5, tempo_max=45):
     """Testo delle prime pagine citate nei testi della domanda (esclusa Metaculus), lette in parallelo, piu' la pagina
     ufficiale della serie se il titolo (il primo testo) parla di una di quelle in UFFICIALI.
 
@@ -408,8 +467,8 @@ def pagine_della_domanda(*testi, max_pagine=5, tempo_max=30):
             t = testo_pagina(u)
             if u.startswith(_BLS) and "REQUEST_SUCCEEDED" not in (t or ""):  # richieste della giornata finite, o serie sbagliata: e' un avviso, non un dato
                 return
-            risultati[u] = t
-        except Exception:  # pagina che non risponde o malformata: si va avanti
+            risultati[u] = t if u in ufficiali else _difficile(u, t)
+        except Exception:  # pagina che non risponde, ci rifiuta o e' malformata: si va avanti
             risultati[u] = None
 
     fili = [threading.Thread(target=leggi_una, args=(u,), daemon=True) for u in indirizzi]
