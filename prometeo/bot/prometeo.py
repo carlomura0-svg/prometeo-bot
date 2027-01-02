@@ -46,7 +46,7 @@ import ampiezze  # noqa: E402
 import sondaggi  # noqa: E402
 import code_numeriche  # noqa: E402
 import piano  # noqa: E402
-from forecasting_tools import BinaryQuestion  # noqa: E402
+from forecasting_tools import BinaryQuestion, MultipleChoiceQuestion  # noqa: E402
 from functools import partial  # noqa: E402
 from itertools import count  # noqa: E402
 import decisione  # noqa: E402
@@ -301,7 +301,7 @@ class Prometeo(FallTemplateBot2026):
             trovati = ""
         col_titolo, giornali = trovati, []
         try:  # altre ricerche, un giornale per ogni modo (piano.py, 26/12). Sui numeri decide piano.SUI_NUMERI
-            if isinstance(question, (BinaryQuestion, NumericQuestion)):
+            if isinstance(question, (BinaryQuestion, NumericQuestion, MultipleChoiceQuestion)):  # anche le scelte multiple (gennaio 2027)
                 giornali = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(GIORNALAI, partial(
                     piano.giornali, question.question_text, question.resolution_criteria, trovati,
                     isinstance(question, NumericQuestion), None, time.time() + ATTESA_PIANO - 40)), ATTESA_PIANO)
