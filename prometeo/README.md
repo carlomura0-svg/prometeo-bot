@@ -82,7 +82,7 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
     away, because the library asks for at least half. Now, when the other runs failed only because no model answered,
     one good run is enough (`una_sola=` in the log). A question that fails is tried up to 4 times per job instead of 2,
     at about 0, 20, 60 and 120 minutes, since refusals also use up the daily quota. When the model answers, nothing
-    changes: three runs and their median.
+    changes: three runs and one answer from them (the median then, the mean since January 2027).
   - 23 December 2026: better page reader (`bot/notizie.py`). Section titles inside `header` tags and pages wrapped in a
     `form` are now read; for pages over 8,000 characters the bot keeps the beginning, the end and the passages closest to
     the question instead of the first 8,000 characters. On the 61 saved pages used while building it, the known answer is
@@ -141,6 +141,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 2 January 2027: PDF files and pages that need a browser to show their text are now read too, through the page reader of the same search service.
     Only pages linked in the question whose robots file allows this bot; a site that refuses the bot is not read in any other way.
   - 2 January 2027: the extra searches (fixed phrases, and the four written by the light model) are now used on multiple choice questions too.
+  - 2 January 2027: when a question has three forecasts the published one is their mean (for numbers, the mean of the curves), no longer the median.
+    With one or two forecasts nothing changes.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.

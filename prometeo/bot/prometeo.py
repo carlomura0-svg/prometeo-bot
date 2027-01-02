@@ -70,7 +70,7 @@ MAX_TENTATIVI, MAX_ERRORI = 2, 4
 ATTESE = {2: 35 * 60, 3: 55 * 60}  # dopo quanti errori puliti -> secondi da aspettare dall'ultimo tentativo
 ID_BOT = 315602  # Prometeo
 # finiscono nel RIEPILOGO: cio' che manca deve vedersi
-CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "ombra": 0, "ombra_rotta": 0, "piano": 0, "piano_rotto": 0, "due_giornali": 0, "liscia_rotta": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
+CONTATORI = {"senza_notizie": 0, "ricerca_rotta": 0, "scala": 0, "ombra": 0, "ombra_rotta": 0, "piano": 0, "piano_rotto": 0, "due_giornali": 0, "liscia_rotta": 0, "media_rotta": 0, "code": 0, "code_rotte": 0, "una_sola": 0}
 RINVIATE, STATO = set(), {"tentativi": None}  # domande rimandate perche' la ricerca non ha risposto; tentativi di questo lavoro
 OMBRA = {"accesa": False}  # la seconda testa in ombra (decisione.py): la accende main, solo quando si pubblica
 OMBRE, OPERAI = {}, ThreadPoolExecutor(max_workers=2)  # domanda -> risposta in arrivo; operai suoi: non fa aspettare gli altri
@@ -263,6 +263,18 @@ async def _lettura_prometeo(*args, **kw):
 modello_esempio.structure_output = _lettura_prometeo
 
 
+def media_di_curve(previsioni, domanda):
+    """La media, punto per punto, delle curve di piu' risposte."""
+    curve = [p.get_cdf() for p in previsioni]
+    valori = [x.value for x in curve[0]]
+    if any([x.value for x in c] != valori for c in curve):
+        raise ValueError("curve su valori diversi")
+    unita = NumericDistribution.from_question(
+        [Percentile(value=v, percentile=sum(c[k].percentile for c in curve) / len(curve)) for k, v in enumerate(valori)], domanda)
+    unita.get_cdf()  # se la libreria la rifiuta deve succedere qui, dove c'e' il ripiego, non alla pubblicazione
+    return unita
+
+
 class Prometeo(FallTemplateBot2026):
     _structure_output_validation_samples = 1  # un campione solo: la lettura passa prima dalla regola (lettura.py)
 
@@ -362,6 +374,20 @@ class Prometeo(FallTemplateBot2026):
             CONTATORI["due_giornali"] += 1
             research = testi[next(TURNI[chiave(question)]) % len(testi)]
         return await super()._make_prediction(question, research)
+
+    async def _aggregate_predictions(self, predictions, question):
+        """Con tre risposte la media, non quella di mezzo che prende la libreria: sui numeri vale +1,3 punti a domanda, sui si'/no +0,3
+        (misurato il 30/12/2026 su 400 domande), e di piu' se una delle tre e' una voce diversa. Con una o due e' la stessa cosa."""
+        if len(predictions) > 2:
+            try:
+                if isinstance(question, BinaryQuestion):
+                    return float(sum(predictions) / len(predictions))
+                if isinstance(question, NumericQuestion):
+                    return media_di_curve(predictions, question)
+            except Exception as e:  # meglio quella di mezzo che nessuna risposta
+                CONTATORI["media_rotta"] += 1
+                logger.warning(f"media non riuscita su {question.page_url}: {type(e).__name__}")
+        return await super()._aggregate_predictions(predictions, question)
 
     def _create_unified_explanation(self, question, research_prediction_collections, *args, **kwargs):
         """La nota su Metaculus: ragionamento e previsione come prima, della ricerca solo l'elenco di cosa e' stato letto."""
@@ -799,7 +825,7 @@ def main():
           f"tornei_nuovi={len(lista) - 1 - len(gare)} tornei_rotti={rotti} elenco_letto={letto} "
           f"sospesi={g('sospesi') + len(COMMENTI_SOSPESI)} ai={conto_ai()} code={CONTATORI['code']} "
           f"code_rotte={CONTATORI['code_rotte']} una_sola={CONTATORI['una_sola']} "
-          f"liscia_rotta={CONTATORI['liscia_rotta']} "
+          f"liscia_rotta={CONTATORI['liscia_rotta']} media_rotta={CONTATORI['media_rotta']} "
           f"piano={CONTATORI['piano']} piano_rotto={CONTATORI['piano_rotto']} due_giornali={CONTATORI['due_giornali']} ricerche_in_piu={piano.CONTO['ricerche']} "
           f"ombra={CONTATORI['ombra']} ombra_rotta={CONTATORI['ombra_rotta']} "
           f"per_nome={len(per_nome)} gare={len(gare)} gare_fallite={gare_fallite} lontane={g('lontane')} tornei_ignoti={ignoti} ricerca_rotta={CONTATORI['ricerca_rotta']} rinvii_ricerca={rinvii}")
