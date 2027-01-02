@@ -425,7 +425,7 @@ class Prometeo(FallTemplateBot2026):
 
 
 def crea_bot(invia, previsioni, leggero=False, riserva=""):
-    forti = {"prima": RISERVA + FORTE, "dopo": FORTE + RISERVA}.get(riserva, FORTE)  # la stagione usa la riserva solo dopo le sue due
+    forti = {"prima": RISERVA + FORTE, "dopo": FORTE + RISERVA, "sola": RISERVA}.get(riserva, FORTE)  # la stagione usa la riserva solo dopo le sue due
     llms = {"default": CervelloApi(LEGGERO if leggero else forti, etichetta="prova" if leggero else "previsione",
                                    ragionamento=None if leggero else "high"),
             "parser": CervelloApi(LEGGERO, etichetta="lettore"),
@@ -505,6 +505,10 @@ def _mini(giorno):
 
 GARE = {
     **{f"minibench{x[5:7]}{x[8:]}": _mini(x) for x in MINIBENCH},
+    # dal 25 gennaio tutte le edizioni, qualunque sia il giorno in cui cominciano (di regola un lunedi' ogni due settimane). La stagione gioca insieme:
+    # una risposta a domanda, e solo dalle due AI di riserva, cosi' non toglie richieste alla stagione (revisione R36, 2/01/2027)
+    "minibench2027": {"slug": "minibench", "dal": "2027-01-24T12:00:00Z", "al": "2027-06-14T00:00:00Z", "inizio": ("2027-01-24", "2027-06-14"),
+                      "attesa": "2027-01-27T00:00:00Z", "ore": None, "previsioni": 1, "riserva": "sola"},
     "pulse27q1": {"slug": "market-pulse-27q1", "dal": "2027-01-02T00:00:00Z", "al": "2027-04-15T00:00:00Z",
                   "inizio": ("2027-01-01", "2027-02-01"), "attesa": "2027-01-12T00:00:00Z", "ore": 40, "previsioni": 2, "riserva": "dopo"},
 }

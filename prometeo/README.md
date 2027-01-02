@@ -143,6 +143,8 @@ A forecasting bot for the Metaculus AI benchmark tournaments, built on top of th
   - 2 January 2027: the extra searches (fixed phrases, and the four written by the light model) are now used on multiple choice questions too.
   - 2 January 2027: when a question has three forecasts the published one is their mean (for numbers, the mean of the curves), no longer the median.
     With one or two forecasts nothing changes.
+  - 2 January 2027: the bot now joins every MiniBench round that starts between 25 January and mid June, one run per question. The season is running at the same time, so there
+    only the two spare models answer: they take nothing from the season.
 
 Run: `uv run python prometeo/bot/prometeo.py [--torneo prova|autunno] [--invia] [--quante N] [--previsioni K]
 [--leggero] [--post ID] [--tentativi FILE]`, with `METACULUS_TOKEN` and `GEMINI_API_KEY` set.
